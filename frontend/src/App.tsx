@@ -1,17 +1,79 @@
-import { Footer } from "./components/Footer";
+import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
+import { ConnectionGuard } from "./components/ConnectionGuard";
+import { PosterBackground } from "./components/ui";
 import { t } from "./i18n";
-import { HealthScreen } from "./screens/HealthScreen";
+import { BackupCenter } from "./screens/BackupCenter";
+import { CustomersScreen } from "./screens/CustomersScreen";
+import { DashboardScreen } from "./screens/DashboardScreen";
+import { LoginScreen } from "./screens/LoginScreen";
+import { PosScreen } from "./screens/pos/PosScreen";
+import { ProductsScreen } from "./screens/ProductsScreen";
+import { ReaderOpenScreen } from "./screens/ReaderOpenScreen";
+import { RestoreWizard } from "./screens/RestoreWizard";
+import { SetupWizard } from "./screens/SetupWizard";
+import { ShiftScreen } from "./screens/ShiftScreen";
+import { StartScreen } from "./screens/StartScreen";
+import { StatementScreen } from "./screens/StatementScreen";
+import { SystemScreen } from "./screens/SystemScreen";
+import { canSell, SessionProvider, useSession } from "./session";
+
+function AppRoutes() {
+  const { status, user, loading, readOnly } = useSession();
+  if (loading || !status) {
+    return (
+      <PosterBackground>
+        <p className="poster-sub">{t("common.loading")}</p>
+      </PosterBackground>
+    );
+  }
+
+  if (!status.setup_completed && !readOnly) {
+    return (
+      <Routes>
+        <Route path="/" element={<StartScreen />} />
+        <Route path="/setup" element={<SetupWizard />} />
+        <Route path="/reader/open" element={<ReaderOpenScreen />} />
+        <Route path="/restore" element={<RestoreWizard />} />
+        <Route path="*" element={<Navigate to="/" replace />} />
+      </Routes>
+    );
+  }
+
+  if (!user) {
+    return (
+      <Routes>
+        <Route path="/login" element={<LoginScreen />} />
+        <Route path="*" element={<Navigate to="/login" replace />} />
+      </Routes>
+    );
+  }
+
+  const home = !readOnly && user.role === "cashier" ? "/pos" : "/dashboard";
+  return (
+    <Routes>
+      <Route path="/dashboard" element={<DashboardScreen />} />
+      {!readOnly && canSell(user) && <Route path="/pos" element={<PosScreen />} />}
+      <Route path="/customers" element={<CustomersScreen />} />
+      <Route path="/customers/:id" element={<StatementScreen />} />
+      <Route path="/products" element={<ProductsScreen />} />
+      <Route path="/shift" element={<ShiftScreen />} />
+      <Route path="/backup" element={<BackupCenter />} />
+      <Route path="/system" element={<SystemScreen />} />
+      {!readOnly && <Route path="/reader/open" element={<ReaderOpenScreen />} />}
+      {!readOnly && <Route path="/restore" element={<RestoreWizard />} />}
+      <Route path="*" element={<Navigate to={home} replace />} />
+    </Routes>
+  );
+}
 
 export function App() {
   return (
-    <div className="app">
-      <header className="app-header">
-        <h1 className="app-title">{t("app.title")}</h1>
-      </header>
-      <main className="app-main">
-        <HealthScreen />
-      </main>
-      <Footer />
-    </div>
+    <BrowserRouter>
+      <SessionProvider>
+        <ConnectionGuard>
+          <AppRoutes />
+        </ConnectionGuard>
+      </SessionProvider>
+    </BrowserRouter>
   );
 }

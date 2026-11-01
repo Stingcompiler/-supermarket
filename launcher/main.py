@@ -178,16 +178,36 @@ p{{margin:0;color:#94a3b8}}footer{{position:fixed;bottom:12px;font-size:11px;col
 </style></head><body><h1>{title}</h1><p>{body}</p><footer>{SIGNATURE_AR}</footer></body></html>"""
 
 
+class JsApi:
+    """ما تستدعيه الواجهة من نافذة النظام (window.pywebview.api). لا يكتب بيانات تجارية."""
+
+    def __init__(self):
+        self.window = None
+
+    def choose_backup_file(self):
+        import webview
+
+        if self.window is None:
+            return None
+        result = self.window.create_file_dialog(
+            webview.FileDialog.OPEN, file_types=("Raf backup (*.rafbackup)", "All files (*.*)")
+        )
+        return result[0] if result else None
+
+
 def run_window(lock: InstanceLock, watch: Stopwatch) -> int:
     import webview
 
+    api = JsApi()
     window = webview.create_window(
         PRODUCT_NAME,
         html=_page(PRODUCT_NAME, "جارٍ تجهيز بيانات المتجر…"),
         width=1366,
         height=768,
         min_size=(1280, 720),
+        js_api=api,
     )
+    api.window = window
     watch.mark("window.created")
     state: dict = {"server": None, "code": EXIT_OK}
 

@@ -1,0 +1,76 @@
+import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
+import { get, HttpError, post } from "./http";
+import type { AppStatus, User } from "./types";
+
+interface SessionValue {
+  status: AppStatus | null;
+  user: User | null;
+  loading: boolean;
+  readOnly: boolean;
+  refresh: () => Promise<void>;
+  setUser: (u: User | null) => void;
+  logout: () => Promise<void>;
+}
+
+const Ctx = createContext<SessionValue | null>(null);
+
+export function SessionProvider({ children }: { children: ReactNode }) {
+  const [status, setStatus] = useState<AppStatus | null>(null);
+  const [user, setUser] = useState<User | null>(null);
+  const [loading, setLoading] = useState(true);
+
+  const refresh = useCallback(async () => {
+    try {
+      const st = await get<AppStatus>("/api/status/");
+      setStatus(st);
+      try {
+        const me = await get<{ user: User }>("/api/auth/me/");
+        setUser(me.user);
+      } catch (err) {
+        if (err instanceof HttpError && (err.status === 401 || err.status === 403)) setUser(null);
+        else throw err;
+      }
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    refresh().catch(() => setLoading(false));
+  }, [refresh]);
+
+  const logout = useCallback(async () => {
+    await post("/api/auth/logout/");
+    setUser(null);
+  }, []);
+
+  return (
+    <Ctx.Provider
+      value={{
+        status,
+        user,
+        loading,
+        readOnly: status?.mode === "reader",
+        refresh,
+        setUser,
+        logout,
+      }}
+    >
+      {children}
+    </Ctx.Provider>
+  );
+}
+
+export function useSession(): SessionValue {
+  const v = useContext(Ctx);
+  if (!v) throw new Error("SessionProvider missing");
+  return v;
+}
+
+export function isSupervisor(u: User | null): boolean {
+  return u?.role === "owner" || u?.role === "manager";
+}
+
+export function canSell(u: User | null): boolean {
+  return u?.role === "owner" || u?.role === "manager" || u?.role === "cashier";
+}

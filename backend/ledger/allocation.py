@@ -14,9 +14,9 @@ class AllocationError(ValueError):
 
 def open_entries(customer_id) -> list[ReceivableEntry]:
     return list(
-        ReceivableEntry.objects.filter(customer_id=customer_id, remaining__gt=0).order_by(
-            "due_date", "sequence"
-        )
+        ReceivableEntry.objects.filter(
+            customer_id=customer_id, remaining__gt=0, reversed_by__isnull=True
+        ).order_by("due_date", "sequence")
     )
 
 

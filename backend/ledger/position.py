@@ -21,10 +21,9 @@ class Position:
 
 
 def compute_position(customer_id) -> Position:
+    # مجموع موقَّع: القيود العكسية سالبة وتبقى كذلك فتُصفّي أصلها
     receivable = (
-        ReceivableEntry.objects.filter(customer_id=customer_id, remaining__gt=0).aggregate(
-            s=Sum("remaining")
-        )["s"]
+        ReceivableEntry.objects.filter(customer_id=customer_id).aggregate(s=Sum("remaining"))["s"]
         or 0
     )
     credit = (
@@ -50,7 +49,7 @@ def rebuild_receivable_from_allocations(customer_id) -> int:
     total = 0
     for entry in ReceivableEntry.objects.filter(customer_id=customer_id):
         if entry.amount <= 0:
-            expected = 0
+            expected = entry.amount  # القيد العكسي ثابت بقيمته السالبة
         else:
             allocated = (
                 ReceiptAllocation.objects.filter(entry=entry).aggregate(s=Sum("amount"))["s"] or 0

@@ -5,6 +5,8 @@ description = "رفّ لإدارة المتاجر"
 requires-python = ">=3.12,<3.13"
 dependencies = [
     "arabic-reshaper==3.0.1",
+    "argon2-cffi==25.1.0",
+    "cryptography==50.0.2",
     "django==5.2.18",
     "djangorestframework==3.18.3",
     "keyring==25.7.0",
@@ -15,6 +17,7 @@ dependencies = [
     "pywebview==6.2.1",
     "pywin32==312 ; sys_platform == 'win32'",
     "waitress==3.0.2",
+    "zstandard==0.25.0",
 ]
 
 [tool.uv]

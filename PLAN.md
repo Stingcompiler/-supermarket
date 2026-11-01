@@ -127,9 +127,40 @@
 ## 3. المراحل 2–7 (مستوى المخرجات؛ التفصيل عند بداية كل جلسة)
 
 ### المرحلة 2 — المسار الرأسي (الإصدار 0.1)
-- **2أ (Fable، جلسة مستقلة):** نموذج البيانات الأدنى للمسار (Store، User/Role/PIN، Product/Unit/Barcode، StockMovement/StockBalance، Customer، Sale/SaleLine/SalePayment، Shift/CashMovement/ShiftClose، Sequence، AuditEvent)؛ `services/posting.py` (`post_sale`، `post_receipt`، `open_shift`، `close_shift`، المستند العكسي) داخل `transaction.atomic()` واحدة بـ`idempotency_key`؛ `ledger/` (ReceivableEntry، CustomerReceipt، ReceiptAllocation، CustomerCredit)؛ `backup/` (لقطة Backup API، فحوص السلامة، Argon2id، AES-256-GCM، manifest، zstd، كتابة مؤقتة وتحقق، الاستعادة في مجلد مرحلي مع منع zip-slip، استيراد وضع المدير)؛ أمر `rebuild_balances`؛ اختبارات وحدات كاملة لكل ما سبق بما فيها قتل المعاملة وتكرار المفتاح و409.
-- **2ب (Opus):** API DRF مع الصلاحيات، الإعداد الأول (مالك + عبارة استرداد 12 كلمة تُعرض مرة)، الدخول وPIN، الشاشات الست من الكانفس (دخول، نقطة بيع، لوحة، عملاء، كشف حساب/سداد، إغلاق وردية، مركز النسخ) بالمكونات المشتركة، وضع المدير بـ`RAF_MODE=reader` وmiddleware 403، النسخة إلى الفلاشة عبر `platform/volumes`.
-- **البوابة:** السيناريو الكامل بنتائج معلومة مسبقاً تطابق المخزون والنقد والدين على ثلاثة أجهزة (متجر، مدير، استعادة).
+
+#### 2أ — النواة المالية (Fable 5.1) — تفصيل كامل (كُتب 2026-11-01 في بداية الجلسة)
+
+**الهدف:** كل ما يغيّر بيانات تجارية في المسار الرأسي موجود ومختبر بلا واجهة: نموذج البيانات الأدنى، أوامر الاعتماد، دفتر الديون، النسخ والاستعادة، `rebuild_balances`. 2ب تبني فوقها API والشاشات ولا تلمسها.
+
+**قرارات تصميم النواة (تُسجَّل في DECISIONS):**
+- UUIDv7 بتنفيذ محلي في `backend/core/ids.py` (Python 3.12 بلا `uuid7`).
+- `Sequence(scope, last)`: صف `global` لتسلسل الحركات، وصف لكل نوع مستند (`SAL`, `RCT`, `SHF`, `OPN`). الزيادة داخل المعاملة الوحيدة (`transaction_mode=IMMEDIATE` يضمن الكتابة المتسلسلة).
+- `IdempotencyRecord(key, kind, payload_hash, document_id, result)`: نفس المفتاح ونفس البصمة → النتيجة المخزنة؛ بصمة مختلفة → `IdempotencyConflict` (409 في 2ب).
+- دفتر العميل: كل فاتورة لعميل تُسجَّل `ReceivableEntry` بإجمالي الفاتورة؛ المدفوع معها `CustomerReceipt(kind=sale_payment)` بتخصيص فوري. دين العميل = مجموع المتبقي من القيود. تحويل بنكك المعلّق لا يُنشئ سنداً حتى يُؤكَّد (`confirm_bank_transfer`). الزائد من أي سند `CustomerCredit`.
+- العكس: مستند مقابل بـ`reversal_of` وقيم سالبة؛ الأصل يُعلَّم `reversed`. لا حذف.
+- التكلفة: `inventory/costing.py` بمتوسط مرجّح متحرك أدنى (استلام يحدّث المتوسط؛ الصرف بالمتوسط الحالي). المرحلة 3 توسّعه.
+- المخزون السالب ممنوع (`InsufficientStock`)؛ إعداد السماح يأتي في المرحلة 3.
+- الوردية: البيع النقدي والتحصيل النقدي حركات صندوق؛ البنكك والآجل خارج الدرج. `close_shift` يحسب المتوقع من الحركات ويخزّن ملخصاً ثابتاً.
+- النسخة: `payload = zstd(tar(store.db snapshot, settings.json, media/))` ثم AES-256-GCM بمفتاح Argon2id(عبارة 12 كلمة BIP39، `Store.kdf_salt` ثابت للمتجر). المفتاح المشتق يُحفظ في `platform/secrets` لنسخ الكاشير المفوَّض. التشفير دفعة واحدة في الذاكرة (قيد موثّق).
+- مصادقة الموظفين: `accounts.User` مخصص (اسم دخول، اسم عرض، دور، كلمة مرور Django، PIN مجزّأ، عدّاد محاولات وقفل). مصفوفة الصلاحيات الكاملة في المرحلة 3؛ هنا `Role.code` وفحص أدنى في أوامر الاعتماد.
+
+| # | الوحدة | المخرجات | الاختبار الذي يثبتها |
+|---|---|---|---|
+| 2أ.1 | **الاعتماديات والأدوات** | `argon2-cffi`، `cryptography`، `zstandard` مثبتة؛ `core/ids.py` (uuid7)، `core/money.py` (تحقق الأعداد الصحيحة، تقريب موثّق) | uuid7 رتيب زمنياً؛ رفض `float` |
+| 2أ.2 | **نموذج البيانات الأدنى + الترحيلات** | core: Store، Sequence، IdempotencyRecord، AuditEvent · accounts: Role، User · catalog: Unit، Product، ProductUnit، Barcode · inventory: StockMovement، StockBalance · parties: Customer · sales: Sale، SaleLine، SalePayment · cash: Shift، CashMovement، ShiftClose · ledger: ReceivableEntry، CustomerReceipt، ReceiptAllocation، CustomerCredit · backup: BackupJob، BackupArtifact، RestoreEvent، ImportRecord. كل المبالغ `BigIntegerField` | `makemigrations --check` نظيف؛ فحص `float/DecimalField` القائم؛ قيود الفريد (idempotency_key، رقم المستند) |
+| 2أ.3 | **`services/posting.py`** | `open_shift`، `post_opening_stock`، `post_sale`، `post_receipt`، `confirm_bank_transfer`، `reverse_sale`، `reverse_receipt`، `close_shift`؛ كلٌّ في `transaction.atomic()` واحدة بـ`idempotency_key`، تسلسل، تدقيق، فحص السقف، منع السالب | لكل أمر: النجاح بأرقام معلومة، التكرار بنفس المفتاح، 409، الفشل وسط المعاملة لا يترك أثراً (استثناء مزروع + قتل عملية فرعية) |
+| 2أ.4 | **`ledger/`** | `allocate_fifo`، `customer_position` (دين، مقدم، معلّق)، كشف حركات مرتب بالتسلسل | سداد جزئي → مرتجع/عكس → دفعة زائدة: الرصيد والتخصيص والائتمان مطابقة للمتوقع يدوياً |
+| 2أ.5 | **`inventory/costing.py`** | المتوسط المرجّح المتحرك بوحدة الألف، تقريب موثّق | أمثلة عددية ثابتة؛ البيع لا يغيّر المتوسط |
+| 2أ.6 | **`backup/`** | `phrase.py` (12 كلمة BIP39 + تطبيع)، `crypto.py` (Argon2id، AES-GCM)، `snapshot.py` (Backup API + integrity_check + foreign_key_check)، `manifest.py`، `archive.py` (إنشاء: مؤقت → بصمة → نقل)، `restore.py` (مجلد مرحلي، منع zip-slip والروابط، فحص، نسخة أمان، تبديل)، `reader.py` (استيراد للقراءة، إعادة استيراد نفس `backup_id` لا تضاعف) | جولة كاملة إنشاء→استعادة تطابق البيانات؛ عبارة خاطئة ترفض؛ تلاعب ببايت واحد يُرفض؛ أرشيف بمسار `../` يُرفض دون مس القاعدة؛ امتلاء القرص/فشل الكتابة يترك النسخة السابقة |
+| 2أ.7 | **`rebuild_balances`** | أمر إدارة يعيد بناء StockBalance وأرصدة العملاء من الحركات ويقارن | بعد كل سيناريو اختبار: المعاد بناؤه = المخزون |
+| 2أ.8 | **سيناريو البوابة آلياً** | اختبار واحد يجري المسار: متجر → مالك → صنف → عميل → رصيد افتتاحي → وردية → بيع مختلط → سداد جزئي → إغلاق وردية → نسخة → استعادة في مجلد آخر → نفس الأرقام | الأرقام مكتوبة مسبقاً في الاختبار |
+
+**نقطة التبديل 2أ:** عند مرور كل ما سبق → تحديث «الحالة» → رسالة التوقف: جلسة جديدة بـOpus 5.5 لـ2ب.
+
+#### 2ب — بقية المرحلة 2 (Opus 5.5)
+API DRF مع الصلاحيات، الإعداد الأول (مالك + عبارة استرداد 12 كلمة تُعرض مرة)، الدخول وPIN، الشاشات الست من الكانفس (دخول، نقطة بيع، لوحة، عملاء، كشف حساب/سداد، إغلاق وردية، مركز النسخ) بالمكونات المشتركة، وضع المدير بـ`RAF_MODE=reader` وmiddleware 403، النسخة إلى الفلاشة عبر `platform/volumes`. **لا تلمس `services/` و`ledger/` و`backup/` و`inventory/costing.py`.**
+
+**بوابة المرحلة 2:** السيناريو الكامل بنتائج معلومة مسبقاً تطابق المخزون والنقد والدين على ثلاثة أجهزة (متجر، مدير، استعادة)؛ `rebuild_balances` يطابق؛ قتل العملية أثناء الاعتماد لا يترك فاتورة نصفية؛ إعادة الطلب بنفس المفتاح لا تكرّر؛ وضع المدير يرفض POST بـ403.
 
 ### المرحلة 3 — الكتالوج والمخزون والمشتريات
 - المستخدمون والصلاحيات كاملة (5 أدوار، مصفوفة القسم 5)، الأصناف والوحدات والباركود (بما فيه باركود الموازين)، PriceHistory، **إعادة التسعير الجمعي** (`catalog/reprice.py` — Fable في نقطة 3أ)، استيراد CSV بمعاينة، المشتريات والموردون ودفعاتهم وPayableEntry، الجرد والتسويات، **المتوسط المرجّح المتحرك** (`inventory/costing.py` — Fable في نقطة 3أ)، سجل التدقيق الكامل.

@@ -380,3 +380,22 @@ def test_api_writes_require_csrf(staff):
         headers={"X-CSRFToken": token},
     )
     assert r.status_code == 200
+
+
+def test_reader_mode_password_login_never_writes(staff, monkeypatch):
+    """ترقية تجزئة كلمة المرور لا تُكتب في وضع القراءة (القاعدة mode=ro)."""
+    from backend.core import runtime
+
+    saves = []
+    monkeypatch.setattr(User, "save", lambda self, *a, **k: saves.append(k))
+    c = _client()
+    runtime.set_mode(runtime.READER, {"store_name": "x"})
+    try:
+        r = _post(c, "/api/auth/login/", {"username": "owner", "password": "pw-owner"})
+        assert r.status_code == 200
+        assert (
+            _post(c, "/api/auth/login/", {"username": "cashier", "pin": "1111"}).status_code == 401
+        )
+    finally:
+        runtime.set_mode(runtime.STORE)
+    assert saves == []

@@ -57,7 +57,13 @@ def check_credentials(
     if user is None:
         raise LoginError("اسم المستخدم أو الرقم السري غير صحيح")
     if password is not None:
-        if not user.check_password(password):
+        # في وضع القراءة لا نمرّر setter: ترقية التجزئة تكتب في قاعدة للقراءة فقط
+        ok = (
+            check_password(password, user.password)
+            if runtime.mode() == runtime.READER
+            else user.check_password(password)
+        )
+        if not ok:
             raise LoginError("اسم المستخدم أو كلمة المرور غير صحيحة")
         return user
     if pin is None:
@@ -94,9 +100,7 @@ def verify_supervisor(username: str, pin: str) -> User:
     if user is None or user.role_id not in (RoleCode.OWNER, RoleCode.MANAGER):
         raise LoginError("ليس مشرفاً")
     if user.role_id == RoleCode.OWNER:
-        if not user.check_password(pin):
-            raise LoginError("بيانات المشرف غير صحيحة")
-        return user
+        return check_credentials(username, password=pin)
     return check_credentials(username, pin=pin)
 
 

@@ -1,0 +1,91 @@
+/* رموز التصميم — الثيم الفاتح (وثيقة التصميم القسم 7.1 و7.4).
+   الثيم الداكن يُضاف لاحقاً بمحدد [data-theme="dark"] بنفس الأسماء؛ ثيم ثالث = ملف رموز جديد.
+   ممنوع كتابة ألوان أو مقاسات داخل الشاشات: كل قيمة تأتي من هنا. */
+:root,
+[data-theme="light"] {
+  /* الأسطح والنص */
+  --canvas: #f8f9fa;
+  --surface: #ffffff;
+  --surface-subtle: #f1f3f5;
+  --border: #e5e9ee;
+  --border-row: #f1f3f5;
+  --text-primary: #2f3a4b;
+  --text-secondary: #67707d;
+  --text-muted: #94a3b8;
+
+  /* التوكيد التشغيلي */
+  --primary: #0284c7;
+  --on-primary: #ffffff;
+  --primary-soft: #f0f9ff;
+  --primary-ink: #0369a1;
+  --primary-border: #bae6fd;
+
+  /* الدلالات (ثابتة بين الثيمات) */
+  --success-bg: #dcfce7;
+  --success-ink: #166534;
+  --success-dot: #22c55e;
+  --warning-bg: #fef3c7;
+  --warning-ink: #92400e;
+  --warning-border: #fcd34d;
+  --warning-dot: #f59e0b;
+  --danger-bg: #fee2e2;
+  --danger-ink: #991b1b;
+  --danger-border: #fecaca;
+  --danger-text: #b42318;
+  --danger-dot: #dc2626;
+
+  /* القائمة الجانبية وشريط الوردية */
+  --sidebar-bg: linear-gradient(180deg, #1e293b, #172033);
+  --sidebar-text: #cbd5e1;
+  --sidebar-section: #64748b;
+  --sidebar-active-shadow: 0 6px 16px rgba(2, 132, 199, 0.35);
+  --shift-bar-bg: linear-gradient(90deg, #1e293b, #0f3b5c);
+  --shift-bar-subtle: #bae6fd;
+
+  /* العلامة (مواضع البوستر فقط) */
+  --brand-accent: #b4f03c;
+  --poster-bg: #0b0f14;
+
+  /* الخط */
+  --font-family: "IBM Plex Sans Arabic", system-ui, sans-serif;
+  --fs-page-title: 22px;
+  --lh-page-title: 30px;
+  --fs-section: 15px;
+  --lh-section: 22px;
+  --fs-body: 14px;
+  --lh-body: 22px;
+  --fs-label: 13px;
+  --lh-label: 20px;
+  --fs-small: 12px;
+  --lh-small: 18px;
+  --fs-hint: 11px;
+  --lh-hint: 16px;
+  --fs-metric: 22px;
+  --lh-metric: 30px;
+
+  /* المسافات والزوايا والارتفاعات */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --radius-control: 6px;
+  --radius-card: 8px;
+  --radius-dialog: 16px;
+  --radius-pill: 18px;
+  --control-height: 40px;
+  --header-height: 60px;
+  --footer-height: 32px;
+  --focus-ring: 0 0 0 3px rgba(2, 132, 199, 0.12);
+
+  /* الحركة */
+  --motion-fast: 120ms;
+  --motion-base: 180ms;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --motion-fast: 0ms;
+    --motion-base: 0ms;
+  }
+}

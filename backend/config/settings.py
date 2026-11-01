@@ -65,7 +65,7 @@ SESSION_COOKIE_HTTPONLY = True
 SESSION_COOKIE_SAMESITE = "Strict"
 SESSION_EXPIRE_AT_BROWSER_CLOSE = True
 CSRF_COOKIE_SAMESITE = "Strict"
-CSRF_TRUSTED_ORIGINS: list[str] = []  # يضيف launcher الأصل الفعلي بعد اختيار المنفذ
+# الأصل http://127.0.0.1:<port> يطابق Host فلا حاجة لـCSRF_TRUSTED_ORIGINS.
 
 LANGUAGE_CODE = "ar"
 TIME_ZONE = "Africa/Khartoum"

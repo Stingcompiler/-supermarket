@@ -1,4 +1,5 @@
-; مثبّت رفّ لـWindows 10/11 x64 — Inno Setup 6.
+﻿; مثبّت رفّ لـWindows 10/11 x64 — Inno Setup 6.3 أو أحدث (x64compatible).
+; الملف UTF-8 مع BOM (إلزامي كي تُقرأ النصوص العربية في [Code] و[Run] صحيحة).
 ; يُبنى عبر: uv run python build.py  (يمرر /DAppVersion من ملف VERSION).
 ; المصدر: dist\Raf\ من PyInstaller. WebView2 offline في installer\redist\.
 ; مجلد البيانات %PROGRAMDATA%\RafStore منفصل عن التثبيت ولا يُحذف إلا بخيار صريح.
@@ -39,7 +40,8 @@ UninstallDisplayIcon={app}\Raf.exe
 CloseApplications=yes
 
 [Languages]
-Name: "arabic"; MessagesFile: "compiler:Languages\Arabic.isl"
+; Inno Setup 6 لا يشحن ملف لغة عربياً رسمياً؛ واجهة المثبّت بالإنجليزية حتى تُضمَّن ترجمة عربية
+; معتمدة في installer/ (انظر KNOWN_LIMITS.md). نصوص التطبيق نفسه عربية.
 Name: "english"; MessagesFile: "compiler:Default.isl"
 
 [Files]

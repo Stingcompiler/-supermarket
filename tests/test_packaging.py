@@ -26,3 +26,11 @@ def test_build_script_uses_platform_layer_for_os():
     text = (ROOT / "build.py").read_text(encoding="utf-8")
     assert "from backend.platform._os import" in text
     assert "--smoke" in text
+
+
+def test_installer_script_is_utf8_with_bom_and_shipped_languages_only():
+    raw = (ROOT / "installer" / "raf.iss").read_bytes()
+    assert raw.startswith(b"\xef\xbb\xbf"), "النصوص العربية في .iss تحتاج UTF-8 مع BOM"
+    text = raw.decode("utf-8-sig")
+    assert "Arabic.isl" not in text  # غير مشحونة مع Inno Setup 6
+    assert "compiler:Default.isl" in text

@@ -65,3 +65,20 @@ def test_visual_forces_western_digits_and_mirrors_brackets():
 def test_marks_kept_for_placement():
     clusters = r._clusters(r.visual("رفّ"))
     assert any("ّ" in marks for _, marks in clusters)
+
+
+def test_long_receipt_is_not_truncated():
+    base = r.sample_test_receipt(NOW)
+    lines = base.lines * 80  # 240 بنداً
+    long = r.ReceiptData(
+        store_name=base.store_name,
+        issued_at=NOW,
+        lines=lines,
+        total=sum(line.total for line in lines),
+        is_test=True,
+    )
+    img = r.render(long, 58)
+    assert img.height > r.INITIAL_HEIGHT
+    # التوقيع في الأسفل مرسوم فعلاً: آخر 60px ليست بيضاء بالكامل
+    bottom = img.crop((0, img.height - 60, img.width, img.height))
+    assert bottom.histogram()[0] > 0

@@ -9,7 +9,7 @@ RESOURCE_DIR = paths.resource_dir()
 FRONTEND_DIST = RESOURCE_DIR / "frontend" / "dist"
 
 # مفتاح لكل تشغيل: كوكي الجلسة لا يصلح لتشغيل آخر، ولا سر ثابت مشترك بين النسخ.
-SECRET_KEY = os.environ.get("RAF_SECRET_KEY") or _secrets.token_urlsafe(50)
+SECRET_KEY = _secrets.token_urlsafe(50)
 DEBUG = False
 ALLOWED_HOSTS = ["127.0.0.1"]
 

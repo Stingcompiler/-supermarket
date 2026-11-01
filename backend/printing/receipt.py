@@ -21,6 +21,7 @@ from backend.core.branding import PRODUCT_NAME, SIGNATURE_AR, SIGNATURE_EN
 from backend.platform.paths import resource_dir
 
 PAPER_WIDTHS = {58: 384, 80: 576}
+INITIAL_HEIGHT = 2000
 FONT_DIR = ("backend", "printing", "fonts")
 ESC_INIT = b"\x1b@"
 GS_RASTER = b"\x1dv0"
@@ -122,9 +123,18 @@ class _Canvas:
         self.width = width
         self.scale = width / 384
         self.margin = round(8 * self.scale)
-        self.img = Image.new("L", (width, 4000), 255)
+        self.img = Image.new("L", (width, INITIAL_HEIGHT), 255)
         self.draw = ImageDraw.Draw(self.img)
         self.y = round(6 * self.scale)
+
+    def _reserve(self, height: int) -> None:
+        """يوسّع اللوحة عند الحاجة؛ الإيصال الطويل لا يُقص."""
+        needed = self.y + height + self.px(20)
+        if needed <= self.img.height:
+            return
+        grown = Image.new("L", (self.width, max(needed, self.img.height * 2)), 255)
+        grown.paste(self.img, (0, 0))
+        self.img, self.draw = grown, ImageDraw.Draw(grown)
 
     def px(self, n: float) -> int:
         return round(n * self.scale)
@@ -159,6 +169,7 @@ class _Canvas:
     def row(self, right: str = "", left: str = "", size=22, bold=False):
         """سطر بنص عربي على اليمين (بداية RTL) ونص على اليسار (مبالغ عادة)."""
         font = self.font(size, bold)
+        self._reserve(self._h(font))
         if right:
             vis = visual(right)
             self._text((self.width - self.margin - self._w(vis, font), self.y), vis, font, 0)
@@ -170,6 +181,7 @@ class _Canvas:
         font = self.font(size, bold)
         vis = visual(text)
         w, h = self._w(vis, font), self._h(font)
+        self._reserve(h + self.px(8))
         if invert:
             pad = self.px(4)
             self.draw.rectangle(
@@ -182,6 +194,7 @@ class _Canvas:
             self.y += h
 
     def rule(self, dashed=True):
+        self._reserve(self.px(12))
         self.y += self.px(4)
         step = self.px(8) if dashed else 1
         for x in range(self.margin, self.width - self.margin, step):

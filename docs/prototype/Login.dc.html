@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<title>تسجيل الدخول</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&amp;display=swap">
+<style>
+body{margin:0;background:#0B0F14}
+a{color:#E2E8F0}a:hover{color:#FFFFFF}
+.num{font-variant-numeric:tabular-nums;direction:ltr;unicode-bidi:isolate}
+</style>
+</helmet>
+<div style="width: 1366px; height: 768px; box-sizing: border-box; position: relative; overflow: hidden; background: #0B0F14; color: #F1F5F9; font-family: 'IBM Plex Sans Arabic', system-ui, sans-serif; font-size: 14px; line-height: 22px; direction: rtl">
+
+  <!-- توهج واحد -->
+  <div style="position: absolute; width: 760px; height: 760px; border-radius: 50%; right: -180px; top: -260px; background: radial-gradient(circle, {{accent}} 0%, rgba(0,0,0,0) 62%); opacity: 0.22; filter: blur(40px)"></div>
+  <div style="position: absolute; width: 520px; height: 520px; border-radius: 50%; left: -160px; bottom: -220px; background: radial-gradient(circle, {{accent}} 0%, rgba(0,0,0,0) 60%); opacity: 0.12; filter: blur(50px)"></div>
+
+  <!-- كلمة العرض الضخمة المموّهة -->
+  <div aria-hidden="true" style="position: absolute; right: -40px; top: 60px; font-size: 420px; line-height: 1; font-weight: 700; color: #FFFFFF; opacity: 0.045; filter: blur(2px); white-space: nowrap; letter-spacing: -8px">رفّ</div>
+  <div aria-hidden="true" style="position: absolute; left: -60px; bottom: -120px; font-size: 300px; line-height: 1; font-weight: 700; color: {{accent}}; opacity: 0.06; filter: blur(6px); white-space: nowrap">رفّ</div>
+
+  <!-- حبيبات -->
+  <svg aria-hidden="true" style="position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0.07; mix-blend-mode: screen; pointer-events: none" xmlns="http://www.w3.org/2000/svg"><filter id="g"><feTurbulence type="fractalNoise" baseFrequency="0.9" numOctaves="2" stitchTiles="stitch"/><feColorMatrix values="0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 1 0"/></filter><rect width="100%" height="100%" filter="url(#g)"/></svg>
+
+  <!-- أشكال هندسية -->
+  <div aria-hidden="true" style="position: absolute; right: 330px; top: 118px; font-size: 96px; line-height: 1; color: {{accent}}; opacity: 0.9; filter: blur(0.6px); font-weight: 400">✱</div>
+  <div aria-hidden="true" style="position: absolute; left: 420px; bottom: 150px; font-size: 64px; line-height: 1; color: {{accent}}; opacity: 0.55; filter: blur(1.5px); font-weight: 300">+</div>
+
+  <!-- نص دقيق في الأركان -->
+  <span style="position: absolute; top: 20px; right: 24px; font-size: 11px; color: #94A3B8; letter-spacing: 0.4px">رفّ لإدارة المتاجر · الإصدار <span class="num">1.0.0</span></span>
+  <span style="position: absolute; top: 20px; left: 24px; font-size: 11px; color: #94A3B8; letter-spacing: 0.4px; direction: ltr">RAF · STORE MANAGEMENT</span>
+  <span style="position: absolute; bottom: 20px; right: 24px; font-size: 11px; color: #94A3B8; display: flex; align-items: center; gap: 6px"><span style="width: 7px; height: 7px; border-radius: 50%; background: {{accent}}; display: inline-block"></span>يعمل دون إنترنت · قاعدة البيانات جاهزة</span>
+  <span style="position: absolute; bottom: 20px; left: 24px; font-size: 11px; color: #94A3B8; letter-spacing: 0.4px">مدعوم من ستينج سيستم</span>
+
+  <!-- المحتوى -->
+  <div style="position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; gap: 72px; padding: 0 120px; box-sizing: border-box">
+
+    <!-- يمين: العنوان -->
+    <div style="flex: 1 1 0; display: flex; flex-direction: column; gap: 18px; max-width: 520px">
+      <span style="font-size: 12px; color: #94A3B8; letter-spacing: 1px">سوبر ماركت النيل · الفرع الرئيسي</span>
+      <div style="position: relative; display: inline-block">
+        <h1 aria-hidden="true" style="position: absolute; margin: 0; top: 4px; right: 4px; font-size: 72px; line-height: 80px; font-weight: 700; color: {{accent}}; opacity: 0.35; white-space: nowrap">صباح الخير</h1>
+        <h1 style="position: relative; margin: 0; font-size: 72px; line-height: 80px; font-weight: 700; color: #FFFFFF; white-space: nowrap">صباح الخير</h1>
+      </div>
+      <p style="margin: 0; font-size: 16px; line-height: 26px; color: #CBD5E1; max-width: 440px">اختر اسمك وأدخل رقمك السري لفتح الوردية. آخر وردية أُغلقت أمس <span class="num">21:05</span> بفرق صفر.</p>
+      <div style="display: flex; gap: 8px; flex-wrap: wrap; margin-top: 6px">
+        <span style="font-size: 12px; padding: 4px 12px; border-radius: 14px; border: 1px solid rgba(255,255,255,0.18); color: #E2E8F0">بيع</span>
+        <span style="font-size: 12px; padding: 4px 12px; border-radius: 14px; border: 1px solid rgba(255,255,255,0.18); color: #E2E8F0">دفتر الديون</span>
+        <span style="font-size: 12px; padding: 4px 12px; border-radius: 14px; border: 1px solid rgba(255,255,255,0.18); color: #E2E8F0">ورديات</span>
+        <span style="font-size: 12px; padding: 4px 12px; border-radius: 14px; background: {{accent}}; color: #0B0F14; font-weight: 600">أوفلاين أولاً</span>
+      </div>
+    </div>
+
+    <!-- يسار: بطاقة الدخول -->
+    <div style="width: 400px; flex-shrink: 0; border-radius: 16px; background: rgba(255,255,255,0.04); border: 1px solid rgba(255,255,255,0.10); backdrop-filter: blur(6px); padding: 28px; box-sizing: border-box; display: flex; flex-direction: column; gap: 18px; box-shadow: 0 30px 80px rgba(0,0,0,0.45)">
+      <div style="display: flex; align-items: center; gap: 12px">
+        <div style="width: 44px; height: 44px; border-radius: 10px; background: {{accent}}; color: #0B0F14; display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 22px">ر</div>
+        <div style="display: flex; flex-direction: column; line-height: 18px">
+          <span style="font-weight: 700; font-size: 16px">تسجيل الدخول</span>
+          <span style="font-size: 12px; color: #94A3B8">جهاز البيع ١</span>
+        </div>
+      </div>
+
+      <div style="display: flex; flex-direction: column; gap: 6px">
+        <span style="font-size: 12px; color: #94A3B8">الموظف</span>
+        <div style="display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px">
+          <button style="height: 64px; border-radius: 10px; border: 1px solid {{accent}}; background: rgba(255,255,255,0.06); color: #FFFFFF; font: inherit; cursor: pointer; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px">
+            <span style="width: 26px; height: 26px; border-radius: 50%; background: {{accent}}; color: #0B0F14; font-weight: 700; font-size: 13px; display: flex; align-items: center; justify-content: center">أ</span>
+            <span style="font-size: 12px; font-weight: 600">أحمد</span>
+          </button>
+          <button style="height: 64px; border-radius: 10px; border: 1px solid rgba(255,255,255,0.12); background: rgba(255,255,255,0.03); color: #CBD5E1; font: inherit; cursor: pointer; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px">
+            <span style="width: 26px; height: 26px; border-radius: 50%; background: rgba(255,255,255,0.12); font-weight: 700; font-size: 13px; display: flex; align-items: center; justify-content: center">س</span>
+            <span style="font-size: 12px">سارة</span>
+          </button>
+          <button style="height: 64px; border-radius: 10px; border: 1px solid rgba(255,255,255,0.12); background: rgba(255,255,255,0.03); color: #CBD5E1; font: inherit; cursor: pointer; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px">
+            <span style="width: 26px; height: 26px; border-radius: 50%; background: rgba(255,255,255,0.12); font-weight: 700; font-size: 13px; display: flex; align-items: center; justify-content: center">خ</span>
+            <span style="font-size: 12px">خالد</span>
+          </button>
+        </div>
+      </div>
+
+      <div style="display: flex; flex-direction: column; gap: 6px">
+        <label for="pin" style="font-size: 12px; color: #94A3B8">الرقم السري</label>
+        <input id="pin" type="password" value="••••" class="num" style="height: 52px; box-sizing: border-box; padding: 0 16px; border-radius: 10px; border: 1px solid rgba(255,255,255,0.14); background: rgba(0,0,0,0.35); color: #FFFFFF; font: inherit; font-size: 24px; letter-spacing: 8px; text-align: center; outline: 0">
+        <span style="font-size: 11px; color: #64748B">خمس محاولات ثم يُقفل الحساب دقيقة واحدة.</span>
+      </div>
+
+      <a href="POS-Light.dc.html" style="height: 52px; border-radius: 10px; background: {{accent}}; color: #0B0F14; text-decoration: none; font-weight: 700; font-size: 16px; display: flex; align-items: center; justify-content: center; gap: 10px; box-shadow: 0 0 32px {{glow}}">دخول وفتح الوردية</a>
+
+      <div style="display: flex; justify-content: space-between; font-size: 12px; color: #94A3B8">
+        <a href="#" style="text-decoration: none; color: #94A3B8">فتح نسخة للقراءة</a>
+        <a href="#" style="text-decoration: none; color: #94A3B8">English</a>
+      </div>
+    </div>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"accent":{"editor":"color","default":"#B4F03C","options":["#B4F03C","#22D3A5","#F43F5E","#38BDF8"]},"$preview":{"width":1366,"height":768}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const accent = this.props.accent ?? '#B4F03C';
+    return { accent, glow: accent + '66' };
+  }
+}
+</script>
+</body>
+</html>

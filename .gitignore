@@ -1,0 +1,39 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.ruff_cache/
+*.egg-info/
+
+# Build / packaging
+build/
+dist/
+*.spec.bak
+installer/Output/
+*.dmg
+*.exe
+
+# Frontend
+frontend/node_modules/
+frontend/dist/
+
+# Local data (never commit a store database or backups)
+*.db
+*.db-wal
+*.db-shm
+*.rafbackup
+data/
+logs/
+media/
+
+# Secrets / env
+.env
+*.pem
+*.key
+
+# OS / editors
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/

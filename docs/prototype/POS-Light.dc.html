@@ -1,0 +1,238 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<title>شاشة الكاشير — نمط DreamsPOS</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&amp;display=swap">
+<style>
+body{margin:0;background:#F8F9FA}
+a{color:#0284C7}a:hover{color:#0369A1}
+.num{font-variant-numeric:tabular-nums;direction:ltr;unicode-bidi:isolate}
+</style>
+</helmet>
+<div style="width: 1366px; height: 768px; box-sizing: border-box; display: flex; flex-direction: column; background: #F8F9FA; color: #2F3A4B; font-family: 'IBM Plex Sans Arabic', 'Plus Jakarta Sans', system-ui, sans-serif; font-size: 14px; line-height: 22px; direction: rtl; overflow: hidden">
+
+  <!-- الرأس -->
+  <header style="height: 60px; flex-shrink: 0; box-sizing: border-box; padding: 0 20px; display: flex; align-items: center; gap: 14px; background: #FFFFFF; border-bottom: 1px solid #E5E9EE">
+    <div style="display: flex; align-items: center; gap: 10px">
+      <div style="width: 34px; height: 34px; border-radius: 8px; background: #0284C7; color: #FFFFFF; display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 18px">ر</div>
+      <span style="font-weight: 700; font-size: 16px; color: #2F3A4B">رفّ</span>
+    </div>
+    <button aria-label="القائمة" style="width: 36px; height: 36px; border-radius: 6px; border: 1px solid #E5E9EE; background: #FFFFFF; color: #67707D; display: flex; align-items: center; justify-content: center; cursor: pointer">
+      <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="5" r="2"/><circle cx="12" cy="5" r="2"/><circle cx="19" cy="5" r="2"/><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/><circle cx="5" cy="19" r="2"/><circle cx="12" cy="19" r="2"/><circle cx="19" cy="19" r="2"/></svg>
+    </button>
+    <div style="display: flex; flex-direction: column; line-height: 18px">
+      <span style="font-weight: 600; font-size: 15px; color: #2F3A4B">نقطة البيع</span>
+      <span style="font-size: 12px; color: #67707D">سوبر ماركت النيل · الفرع الرئيسي</span>
+    </div>
+    <div style="flex-grow: 1"></div>
+    <button aria-label="التنبيهات" style="width: 36px; height: 36px; border-radius: 6px; border: 1px solid #E5E9EE; background: #FFFFFF; color: #67707D; display: flex; align-items: center; justify-content: center; cursor: pointer; position: relative">
+      <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10 21a2 2 0 0 0 4 0"/></svg>
+      <span style="position: absolute; top: -4px; left: -4px; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px; background: #DC2626; color: #FFFFFF; font-size: 10px; line-height: 16px; text-align: center" class="num">3</span>
+    </button>
+    <button style="height: 36px; padding: 0 10px; border-radius: 6px; border: 1px solid #E5E9EE; background: #FFFFFF; color: #2F3A4B; font: inherit; font-size: 13px; cursor: pointer">EN</button>
+    <div style="display: flex; align-items: center; gap: 8px; height: 44px; padding: 0 8px 0 14px; border-radius: 14px; border: 1px solid #E5E9EE; background: #FFFFFF">
+      <div style="display: flex; flex-direction: column; line-height: 16px; text-align: start">
+        <span style="font-weight: 600; font-size: 13px; color: #2F3A4B">أحمد عبدالله</span>
+        <span style="font-size: 11px; color: #67707D">كاشير</span>
+      </div>
+      <div style="width: 32px; height: 32px; border-radius: 50%; background: #E0F2FE; color: #0369A1; display: flex; align-items: center; justify-content: center; font-weight: 600">أ</div>
+    </div>
+  </header>
+
+  <main style="flex-grow: 1; min-height: 0; display: flex; gap: 16px; padding: 16px; box-sizing: border-box">
+
+    <!-- يمين: منطقة الأصناف -->
+    <section style="flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; gap: 12px">
+
+      <!-- شريط الوردية -->
+      <div style="height: 64px; flex-shrink: 0; box-sizing: border-box; border-radius: 8px; background: linear-gradient(90deg, #1E293B 0%, #0F3B5C 100%); color: #FFFFFF; padding: 0 18px; display: flex; align-items: center; gap: 18px">
+        <div style="width: 40px; height: 40px; border-radius: 8px; background: rgba(255,255,255,0.12); display: flex; align-items: center; justify-content: center">
+          <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg>
+        </div>
+        <div style="display: flex; flex-direction: column; line-height: 18px">
+          <span style="font-weight: 600; font-size: 15px">جهاز البيع ١</span>
+          <span style="font-size: 12px; color: #BAE6FD; display: flex; align-items: center; gap: 6px"><span style="width: 7px; height: 7px; border-radius: 50%; background: #4ADE80; display: inline-block"></span>وردية مفتوحة منذ <span class="num">08:12</span></span>
+        </div>
+        <div style="width: 1px; height: 32px; background: rgba(255,255,255,0.18)"></div>
+        <div style="display: flex; align-items: center; gap: 10px">
+          <div style="width: 32px; height: 32px; border-radius: 50%; background: rgba(255,255,255,0.15); display: flex; align-items: center; justify-content: center; font-weight: 600">أ</div>
+          <div style="display: flex; flex-direction: column; line-height: 18px">
+            <span style="font-weight: 600; font-size: 14px">أحمد عبدالله</span>
+            <span style="font-size: 12px; color: #BAE6FD">الرصيد الافتتاحي <span class="num">50,000</span></span>
+          </div>
+        </div>
+        <div style="flex-grow: 1"></div>
+        <div style="text-align: start; display: flex; flex-direction: column; line-height: 18px; padding: 8px 14px; border-radius: 8px; background: rgba(255,255,255,0.10)">
+          <span style="font-size: 11px; color: #BAE6FD; letter-spacing: 0.3px">مبيعات ورديتي</span>
+          <span style="font-weight: 700; font-size: 20px" class="num">412,300 <span style="font-size: 12px; font-weight: 500">ج.س</span></span>
+        </div>
+      </div>
+
+      <!-- البحث -->
+      <div style="display: flex; gap: 10px; align-items: center">
+        <label for="search2" style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0)">بحث عن صنف</label>
+        <div style="flex-grow: 1; height: 44px; box-sizing: border-box; display: flex; align-items: center; gap: 10px; padding: 0 14px; border-radius: 6px; background: #FFFFFF; border: 1px solid #0284C7; box-shadow: 0 0 0 3px rgba(2,132,199,0.12)">
+          <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#67707D" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+          <input id="search2" type="text" placeholder="ابحث بالاسم أو الكود، أو امسح الباركود…" style="flex-grow: 1; background: transparent; border: 0; outline: 0; color: #2F3A4B; font: inherit; font-size: 14px">
+          <span style="font-size: 11px; color: #67707D; padding: 2px 6px; border: 1px solid #E5E9EE; border-radius: 4px">F2</span>
+        </div>
+        <button style="height: 44px; padding: 0 14px; border-radius: 6px; border: 1px solid #E5E9EE; background: #FFFFFF; color: #2F3A4B; font: inherit; font-size: 13px; cursor: pointer; white-space: nowrap; display: flex; align-items: center; gap: 8px">
+          <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M10 6v12M14 6v12"/></svg>
+          معلّقة <span style="min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: #FEF3C7; color: #92400E; font-size: 11px; line-height: 18px; text-align: center" class="num">2</span>
+        </button>
+      </div>
+
+      <!-- الفئات -->
+      <div style="display: flex; gap: 8px; overflow: hidden; flex-shrink: 0">
+        <sc-for list="{{cats}}" as="c" hint-placeholder-count="7">
+          <button style="height: 36px; padding: 0 14px; border-radius: 18px; border: 1px solid {{c.border}}; background: {{c.bg}}; color: {{c.color}}; font: inherit; font-size: 13px; font-weight: 500; cursor: pointer; white-space: nowrap; display: flex; align-items: center; gap: 6px">{{c.name}} <span style="font-size: 11px; opacity: 0.8" class="num">{{c.count}}</span></button>
+        </sc-for>
+      </div>
+
+      <!-- شبكة الأصناف -->
+      <div style="flex-grow: 1; min-height: 0; overflow: hidden; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); grid-auto-rows: 156px; gap: 12px">
+        <sc-for list="{{products}}" as="p" hint-placeholder-count="10">
+          <button style="box-sizing: border-box; border-radius: 8px; border: 1px solid #E5E9EE; background: #FFFFFF; color: #2F3A4B; font: inherit; cursor: pointer; display: flex; flex-direction: column; align-items: stretch; text-align: start; padding: 0; overflow: hidden">
+            <div style="height: 68px; background: {{p.tint}}; display: flex; align-items: center; justify-content: space-between; padding: 8px 10px; box-sizing: border-box">
+              <span style="font-size: 11px; padding: 2px 8px; border-radius: 10px; background: #FFFFFF; color: {{p.stockColor}}; font-weight: 500">{{p.stock}}</span>
+              <span style="font-size: 26px; font-weight: 700; color: {{p.ink}}; opacity: 0.55">{{p.initial}}</span>
+            </div>
+            <div style="padding: 8px 10px; display: flex; flex-direction: column; gap: 2px; flex-grow: 1">
+              <span style="font-weight: 600; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{p.name}}</span>
+              <span style="font-size: 11px; color: #67707D">{{p.unit}}</span>
+              <div style="flex-grow: 1"></div>
+              <div style="display: flex; justify-content: space-between; align-items: baseline">
+                <span style="font-weight: 700; font-size: 15px; color: #0284C7" class="num">{{p.price}}</span>
+                <span style="font-size: 11px; color: #67707D" class="num">{{p.barcode}}</span>
+              </div>
+            </div>
+          </button>
+        </sc-for>
+      </div>
+    </section>
+
+    <!-- يسار: الطلب الحالي -->
+    <aside style="width: 360px; flex-shrink: 0; box-sizing: border-box; border-radius: 8px; background: #FFFFFF; border: 1px solid #E5E9EE; display: flex; flex-direction: column; overflow: hidden">
+      <div style="height: 52px; flex-shrink: 0; padding: 0 16px; display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid #E5E9EE">
+        <span style="font-weight: 600; font-size: 15px">الفاتورة الحالية <span style="font-weight: 500; font-size: 12px; color: #0284C7; margin-inline-start: 6px" class="num">#SAL-000124</span></span>
+        <span style="font-size: 12px; color: #67707D"><span class="num">5</span> أصناف</span>
+      </div>
+
+      <!-- العميل -->
+      <div style="margin: 12px 16px 0; padding: 10px 12px; border-radius: 6px; border: 1px solid #E5E9EE; background: #FBFCFB; display: flex; align-items: center; gap: 10px">
+        <div style="width: 34px; height: 34px; border-radius: 50%; background: #E0F2FE; color: #0369A1; display: flex; align-items: center; justify-content: center; font-weight: 600">م</div>
+        <div style="display: flex; flex-direction: column; line-height: 18px; min-width: 0; flex-grow: 1">
+          <span style="font-weight: 600; font-size: 13px">محمد عثمان الطاهر</span>
+          <span style="font-size: 12px; color: #67707D">دين <span class="num">42,000</span> · سقف <span class="num">100,000</span></span>
+        </div>
+        <button style="height: 28px; padding: 0 10px; border-radius: 6px; border: 1px solid #E5E9EE; background: #FFFFFF; color: #2F3A4B; font: inherit; font-size: 12px; cursor: pointer">F4</button>
+      </div>
+
+      <!-- البنود -->
+      <div style="flex-grow: 1; min-height: 0; overflow: auto; padding: 8px 16px">
+        <sc-for list="{{lines}}" as="line" hint-placeholder-count="5">
+          <div style="display: flex; align-items: center; gap: 10px; padding: 8px 0; border-bottom: 1px solid #F1F3F5">
+            <div style="flex-grow: 1; min-width: 0; display: flex; flex-direction: column; line-height: 18px">
+              <span style="font-weight: 500; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{line.name}}</span>
+              <span style="font-size: 11px; color: #67707D"><span class="num">{{line.price}}</span> × {{line.unit}}</span>
+            </div>
+            <div style="display: flex; align-items: center; border: 1px solid #E5E9EE; border-radius: 6px; height: 30px; overflow: hidden">
+              <button aria-label="نقص" style="width: 28px; height: 30px; border: 0; background: #F8F9FA; color: #2F3A4B; cursor: pointer; font-size: 16px">−</button>
+              <span style="width: 44px; text-align: center; font-weight: 600; font-size: 13px" class="num">{{line.qty}}</span>
+              <button aria-label="زيادة" style="width: 28px; height: 30px; border: 0; background: #F8F9FA; color: #2F3A4B; cursor: pointer; font-size: 16px">+</button>
+            </div>
+            <span style="width: 64px; text-align: end; font-weight: 600; font-size: 13px" class="num">{{line.total}}</span>
+          </div>
+        </sc-for>
+      </div>
+
+      <!-- الإجماليات -->
+      <div style="flex-shrink: 0; padding: 12px 16px; border-top: 1px solid #E5E9EE; display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: #67707D">
+        <div style="display: flex; justify-content: space-between"><span>المجموع</span><span class="num">37,300</span></div>
+        <div style="display: flex; justify-content: space-between"><span>الخصم</span><span class="num">0</span></div>
+        <div style="display: flex; justify-content: space-between; align-items: baseline; margin-top: 4px; color: #2F3A4B">
+          <span style="font-weight: 600; font-size: 14px">الإجمالي</span>
+          <span style="font-weight: 700; font-size: 28px; line-height: 36px" class="num">37,300 <span style="font-size: 13px; font-weight: 500; color: #67707D">ج.س</span></span>
+        </div>
+      </div>
+
+      <!-- الدفع -->
+      <div style="flex-shrink: 0; padding: 0 16px 16px; display: flex; flex-direction: column; gap: 10px">
+        <div style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px">
+          <button style="height: 40px; border-radius: 6px; border: 1px solid #0284C7; background: #F0F9FF; color: #0369A1; font: inherit; font-size: 13px; font-weight: 600; cursor: pointer">نقدي</button>
+          <button style="height: 40px; border-radius: 6px; border: 1px solid #E5E9EE; background: #FFFFFF; color: #2F3A4B; font: inherit; font-size: 13px; font-weight: 500; cursor: pointer">بنكك</button>
+          <button style="height: 40px; border-radius: 6px; border: 1px solid #E5E9EE; background: #FFFFFF; color: #2F3A4B; font: inherit; font-size: 13px; font-weight: 500; cursor: pointer">آجل</button>
+        </div>
+        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 8px">
+          <div style="border-radius: 6px; border: 1px solid #E5E9EE; padding: 6px 10px; display: flex; flex-direction: column; line-height: 18px"><span style="font-size: 11px; color: #67707D">نقدي</span><span style="font-weight: 600" class="num">20,000</span></div>
+          <div style="border-radius: 6px; border: 1px solid #FCD34D; background: #FFFBEB; padding: 6px 10px; display: flex; flex-direction: column; line-height: 18px"><span style="font-size: 11px; color: #92400E">آجل على العميل</span><span style="font-weight: 600; color: #92400E" class="num">17,300</span></div>
+        </div>
+        <div style="display: flex; gap: 8px">
+          <button aria-label="تعليق" style="width: 44px; height: 52px; border-radius: 6px; border: 1px solid #E5E9EE; background: #FFFFFF; color: #67707D; cursor: pointer; display: flex; align-items: center; justify-content: center">
+            <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M10 6v12M14 6v12"/></svg>
+          </button>
+          <button aria-label="إلغاء الفاتورة" style="width: 44px; height: 52px; border-radius: 6px; border: 1px solid #E5E9EE; background: #FFFFFF; color: #DC2626; cursor: pointer; display: flex; align-items: center; justify-content: center">
+            <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg>
+          </button>
+          <button style="flex-grow: 1; height: 52px; border-radius: 6px; border: 0; background: #0284C7; color: #FFFFFF; font: inherit; font-size: 16px; font-weight: 700; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 10px">
+            إتمام البيع <span style="font-size: 11px; font-weight: 500; padding: 2px 6px; border-radius: 4px; background: rgba(255,255,255,0.2)">F9</span>
+          </button>
+        </div>
+      </div>
+    </aside>
+  </main>
+
+  <footer style="height: 32px; flex-shrink: 0; box-sizing: border-box; padding: 0 20px; display: flex; align-items: center; gap: 16px; background: #FFFFFF; border-top: 1px solid #E5E9EE; font-size: 12px; color: #67707D">
+    <span style="display: flex; align-items: center; gap: 6px"><span style="width: 7px; height: 7px; border-radius: 50%; background: #22C55E; display: inline-block"></span>قاعدة البيانات</span>
+    <span style="display: flex; align-items: center; gap: 6px"><span style="width: 7px; height: 7px; border-radius: 50%; background: #22C55E; display: inline-block"></span>الطابعة</span>
+    <span style="display: flex; align-items: center; gap: 6px"><span style="width: 7px; height: 7px; border-radius: 50%; background: #F59E0B; display: inline-block"></span>آخر نسخة: أمس <span class="num">21:10</span></span>
+    <div style="flex-grow: 1"></div>
+    <span>مدعوم من ستينج سيستم</span>
+  </footer>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1366,"height":768}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const cats = [
+      { name: 'الكل', count: '1,240', bg: '#0284C7', color: '#FFFFFF', border: '#0284C7' },
+      { name: 'خضار وفاكهة', count: '86', bg: '#FFFFFF', color: '#2F3A4B', border: '#E5E9EE' },
+      { name: 'ألبان وبيض', count: '42', bg: '#FFFFFF', color: '#2F3A4B', border: '#E5E9EE' },
+      { name: 'مخبوزات', count: '18', bg: '#FFFFFF', color: '#2F3A4B', border: '#E5E9EE' },
+      { name: 'بقوليات وحبوب', count: '120', bg: '#FFFFFF', color: '#2F3A4B', border: '#E5E9EE' },
+      { name: 'زيوت وسمن', count: '34', bg: '#FFFFFF', color: '#2F3A4B', border: '#E5E9EE' },
+      { name: 'منظفات', count: '96', bg: '#FFFFFF', color: '#2F3A4B', border: '#E5E9EE' },
+      { name: 'مشروبات', count: '150', bg: '#FFFFFF', color: '#2F3A4B', border: '#E5E9EE' }
+    ];
+    const ok = '#166534', low = '#92400E';
+    const products = [
+      { name: 'سكر — كيس 1 كجم', unit: 'كيس', price: '2,800', barcode: '6281…0412', stock: 'متوفر 140', stockColor: ok, tint: '#E0F2FE', ink: '#0369A1', initial: 'س' },
+      { name: 'زيت الطاهونة 1.8 لتر', unit: 'عبوة', price: '9,500', barcode: '6281…1187', stock: 'متوفر 36', stockColor: ok, tint: '#FEF3C7', ink: '#92400E', initial: 'ز' },
+      { name: 'عدس أحمر', unit: 'كجم', price: '3,200', barcode: 'بالوزن', stock: 'متوفر 52', stockColor: ok, tint: '#FFE4E6', ink: '#9F1239', initial: 'ع' },
+      { name: 'خبز', unit: 'قطعة', price: '350', barcode: 'بلا باركود', stock: 'متوفر', stockColor: ok, tint: '#FEF9C3', ink: '#854D0E', initial: 'خ' },
+      { name: 'صابون غسيل كبير', unit: 'كرتونة 24', price: '16,000', barcode: '6281…7730', stock: 'منخفض 3', stockColor: low, tint: '#EDE9FE', ink: '#5B21B6', initial: 'ص' },
+      { name: 'طماطم', unit: 'كجم', price: '1,200', barcode: 'بالوزن', stock: 'متوفر', stockColor: ok, tint: '#FEE2E2', ink: '#991B1B', initial: 'ط' },
+      { name: 'بصل', unit: 'كجم', price: '900', barcode: 'بالوزن', stock: 'متوفر', stockColor: ok, tint: '#F3E8FF', ink: '#6B21A8', initial: 'ب' },
+      { name: 'حليب كابو 1 لتر', unit: 'عبوة', price: '4,100', barcode: '6281…2203', stock: 'منخفض 6', stockColor: low, tint: '#E0F2FE', ink: '#075985', initial: 'ح' },
+      { name: 'بيض — طبق 30', unit: 'طبق', price: '12,500', barcode: '6281…5519', stock: 'متوفر 22', stockColor: ok, tint: '#FEF3C7', ink: '#92400E', initial: 'ب' },
+      { name: 'فول مصري', unit: 'كجم', price: '2,400', barcode: 'بالوزن', stock: 'متوفر', stockColor: ok, tint: '#DCFCE7', ink: '#166534', initial: 'ف' }
+    ];
+    const lines = [
+      { name: 'سكر — كيس 1 كجم', unit: 'كيس', qty: '2', price: '2,800', total: '5,600' },
+      { name: 'زيت الطاهونة 1.8 لتر', unit: 'عبوة', qty: '1', price: '9,500', total: '9,500' },
+      { name: 'عدس أحمر', unit: 'كجم', qty: '1.500', price: '3,200', total: '4,800' },
+      { name: 'خبز', unit: 'قطعة', qty: '4', price: '350', total: '1,400' },
+      { name: 'صابون غسيل كبير', unit: 'كرتونة', qty: '1', price: '16,000', total: '16,000' }
+    ];
+    return { cats, products, lines };
+  }
+}
+</script>
+</body>
+</html>

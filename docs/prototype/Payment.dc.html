@@ -1,0 +1,202 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<title>كشف حساب وتسجيل سداد</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&amp;display=swap">
+<style>
+body{margin:0;background:#F8F9FA}
+a{color:#0284C7}a:hover{color:#0369A1}
+.num{font-variant-numeric:tabular-nums;direction:ltr;unicode-bidi:isolate}
+</style>
+</helmet>
+<div style="width: 1366px; height: 768px; box-sizing: border-box; display: flex; flex-direction: column; background: #F8F9FA; color: #2F3A4B; font-family: 'IBM Plex Sans Arabic', system-ui, sans-serif; font-size: 14px; line-height: 22px; direction: rtl; overflow: hidden">
+
+  <header style="height: 60px; flex-shrink: 0; box-sizing: border-box; padding: 0 20px; display: flex; align-items: center; gap: 14px; background: #FFFFFF; border-bottom: 1px solid #E5E9EE">
+    <div style="display: flex; align-items: center; gap: 10px; width: 212px">
+      <div style="width: 34px; height: 34px; border-radius: 8px; background: #0284C7; color: #FFFFFF; display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 18px">ر</div>
+      <div style="display: flex; flex-direction: column; line-height: 17px"><span style="font-weight: 700; font-size: 15px">رفّ</span><span style="font-size: 11px; color: #67707D">لإدارة المتاجر</span></div>
+    </div>
+    <div style="display: flex; flex-direction: column; line-height: 18px">
+      <span style="font-weight: 600; font-size: 15px">ملف العميل</span>
+      <span style="font-size: 12px; color: #67707D">الرئيسية › <a href="Customers.dc.html" style="text-decoration: none">العملاء</a> › محمد عثمان الطاهر</span>
+    </div>
+    <div style="flex-grow: 1"></div>
+    <div style="display: flex; align-items: center; gap: 8px; height: 44px; padding: 0 8px 0 14px; border-radius: 14px; border: 1px solid #E5E9EE; background: #FFFFFF">
+      <div style="display: flex; flex-direction: column; line-height: 16px"><span style="font-weight: 600; font-size: 13px">خالد حسن</span><span style="font-size: 11px; color: #67707D">المالك</span></div>
+      <div style="width: 32px; height: 32px; border-radius: 50%; background: #E0F2FE; color: #0369A1; display: flex; align-items: center; justify-content: center; font-weight: 600">خ</div>
+    </div>
+  </header>
+
+  <div style="flex-grow: 1; min-height: 0; display: flex">
+    <nav style="width: 232px; flex-shrink: 0; box-sizing: border-box; padding: 16px 12px; background: linear-gradient(180deg, #1E293B 0%, #172033 100%); color: #CBD5E1; display: flex; flex-direction: column; gap: 4px; font-size: 13px">
+      <span style="font-size: 11px; color: #64748B; padding: 0 10px 6px">الرئيسية</span>
+      <a href="Dashboard.dc.html" style="height: 40px; padding: 0 12px; border-radius: 6px; color: #CBD5E1; text-decoration: none; display: flex; align-items: center; gap: 10px"><svg stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" fill="none" width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" style="flex-shrink:0;opacity:0.9"><rect x="3" y="3" width="8" height="8" rx="1.5"/><rect x="13" y="3" width="8" height="5" rx="1.5"/><rect x="13" y="10" width="8" height="11" rx="1.5"/><rect x="3" y="13" width="8" height="8" rx="1.5"/></svg><span>لوحة المتجر</span></a>
+      <a href="POS-Light.dc.html" style="height: 40px; padding: 0 12px; border-radius: 6px; color: #CBD5E1; text-decoration: none; display: flex; align-items: center; gap: 10px"><svg stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" fill="none" width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" style="flex-shrink:0;opacity:0.9"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg><span>نقطة البيع</span></a>
+      <span style="font-size: 11px; color: #64748B; padding: 12px 10px 6px">المبيعات</span>
+      <a href="#" style="height: 40px; padding: 0 12px; border-radius: 6px; color: #CBD5E1; text-decoration: none; display: flex; align-items: center; gap: 10px"><svg stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" fill="none" width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" style="flex-shrink:0;opacity:0.9"><path d="M6 3h9l4 4v14H6z"/><path d="M14 3v5h5M9 13h6M9 17h6"/></svg><span>الفواتير والمرتجعات</span></a>
+      <a href="Customers.dc.html" style="height: 40px; padding: 0 12px; border-radius: 6px; background: #0284C7; color: #FFFFFF; text-decoration: none; font-weight: 600; display: flex; align-items: center; gap: 10px; box-shadow: 0 6px 16px rgba(2,132,199,0.35)"><svg stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" fill="none" width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" style="flex-shrink:0;opacity:0.9"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0"/><path d="M16 11h5M18.5 8.5v5"/></svg><span>العملاء والديون</span></a>
+      <span style="font-size: 11px; color: #64748B; padding: 12px 10px 6px">المخزون</span>
+      <a href="#" style="height: 40px; padding: 0 12px; border-radius: 6px; color: #CBD5E1; text-decoration: none; display: flex; align-items: center; gap: 10px"><svg stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" fill="none" width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" style="flex-shrink:0;opacity:0.9"><path d="M3 7l9-4 9 4-9 4z"/><path d="M3 7v10l9 4 9-4V7M12 11v10"/></svg><span>الأصناف والأسعار</span></a>
+      <a href="#" style="height: 40px; padding: 0 12px; border-radius: 6px; color: #CBD5E1; text-decoration: none; display: flex; align-items: center; gap: 10px"><svg stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" fill="none" width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" style="flex-shrink:0;opacity:0.9"><path d="M3 5h2l2 11h11l2-8H7"/><circle cx="9" cy="20" r="1.5"/><circle cx="17" cy="20" r="1.5"/></svg><span>المشتريات والموردون</span></a>
+      <span style="font-size: 11px; color: #64748B; padding: 12px 10px 6px">الإدارة</span>
+      <a href="ShiftClose.dc.html" style="height: 40px; padding: 0 12px; border-radius: 6px; color: #CBD5E1; text-decoration: none; display: flex; align-items: center; gap: 10px"><svg stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" fill="none" width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" style="flex-shrink:0;opacity:0.9"><rect x="3" y="7" width="18" height="13" rx="2"/><path d="M3 11h18M8 7V5h8v2"/></svg><span>الصندوق والورديات</span></a>
+      <a href="#" style="height: 40px; padding: 0 12px; border-radius: 6px; color: #CBD5E1; text-decoration: none; display: flex; align-items: center; gap: 10px"><svg stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" fill="none" width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" style="flex-shrink:0;opacity:0.9"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg><span>التقارير</span></a>
+      <a href="Backup.dc.html" style="height: 40px; padding: 0 12px; border-radius: 6px; color: #CBD5E1; text-decoration: none; display: flex; align-items: center; gap: 10px"><svg stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" fill="none" width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" style="flex-shrink:0;opacity:0.9"><ellipse cx="12" cy="6" rx="8" ry="3"/><path d="M4 6v12c0 1.7 3.6 3 8 3s8-1.3 8-3V6M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/></svg><span>النسخ الاحتياطي</span></a>
+      <a href="#" style="height: 40px; padding: 0 12px; border-radius: 6px; color: #CBD5E1; text-decoration: none; display: flex; align-items: center; gap: 10px"><svg stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" fill="none" width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" style="flex-shrink:0;opacity:0.9"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg><span>الإعدادات</span></a>
+    </nav>
+
+    <main style="flex-grow: 1; min-width: 0; overflow: hidden; padding: 20px 24px; box-sizing: border-box; display: flex; gap: 16px">
+
+      <!-- يمين: الملف وكشف الحساب -->
+      <section style="flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; gap: 12px">
+        <div style="border-radius: 8px; background: #FFFFFF; border: 1px solid #E5E9EE; padding: 14px 16px; display: flex; align-items: center; gap: 14px; flex-shrink: 0">
+          <div style="width: 48px; height: 48px; border-radius: 50%; background: #FEF3C7; color: #92400E; display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 20px">م</div>
+          <div style="display: flex; flex-direction: column; line-height: 20px; min-width: 0; flex-grow: 1">
+            <span style="font-weight: 700; font-size: 17px">محمد عثمان الطاهر <span style="font-weight: 500; font-size: 12px; color: #67707D; margin-inline-start: 8px" class="num">C-0041</span></span>
+            <span style="font-size: 13px; color: #67707D"><span class="num">0912 345 678</span> · حي المطار · عميل منذ مارس 2026</span>
+          </div>
+          <div style="display: flex; gap: 20px; text-align: start">
+            <div style="display: flex; flex-direction: column; line-height: 18px"><span style="font-size: 11px; color: #67707D">الرصيد المستحق</span><span style="font-weight: 700; font-size: 18px" class="num">42,000</span></div>
+            <div style="display: flex; flex-direction: column; line-height: 18px"><span style="font-size: 11px; color: #92400E">متأخر</span><span style="font-weight: 700; font-size: 18px; color: #B42318" class="num">42,000</span></div>
+            <div style="display: flex; flex-direction: column; line-height: 18px"><span style="font-size: 11px; color: #67707D">السقف</span><span style="font-weight: 700; font-size: 18px" class="num">100,000</span></div>
+            <div style="display: flex; flex-direction: column; line-height: 18px"><span style="font-size: 11px; color: #67707D">أجل السداد</span><span style="font-weight: 700; font-size: 18px"><span class="num">30</span> يوماً</span></div>
+          </div>
+        </div>
+
+        <div style="display: flex; gap: 2px; border-bottom: 1px solid #E5E9EE; flex-shrink: 0; font-size: 13px">
+          <span style="padding: 8px 14px; border-bottom: 2px solid #0284C7; color: #0284C7; font-weight: 600">كشف الحساب</span>
+          <span style="padding: 8px 14px; color: #67707D">الفواتير <span class="num">(18)</span></span>
+          <span style="padding: 8px 14px; color: #67707D">السدادات <span class="num">(11)</span></span>
+          <span style="padding: 8px 14px; color: #67707D">البيانات وسياسة الآجل</span>
+          <div style="flex-grow: 1"></div>
+          <button style="height: 32px; padding: 0 12px; border-radius: 6px; border: 1px solid #E5E9EE; background: #FFFFFF; color: #2F3A4B; font: inherit; font-size: 12px; cursor: pointer; align-self: center">طباعة الكشف</button>
+        </div>
+
+        <div style="flex-grow: 1; min-height: 0; border-radius: 8px; background: #FFFFFF; border: 1px solid #E5E9EE; display: flex; flex-direction: column; overflow: hidden">
+          <div style="padding: 8px 16px; font-size: 12px; color: #67707D; border-bottom: 1px solid #E5E9EE; background: #F8F9FA">الفترة: <span class="num">1 سبتمبر – 24 نوفمبر 2026</span> · رصيد أول الفترة <strong class="num" style="color: #2F3A4B">15,000</strong> ج.س</div>
+          <div style="display: grid; grid-template-columns: 110px 130px 110px 1fr 100px 100px 110px; padding: 0 16px; height: 40px; align-items: center; font-size: 12px; font-weight: 600; color: #67707D; border-bottom: 1px solid #E5E9EE">
+            <span>التاريخ</span><span>الحركة</span><span>المرجع</span><span>البيان</span><span style="text-align: end">عليه</span><span style="text-align: end">له</span><span style="text-align: end">الرصيد</span>
+          </div>
+          <div style="flex-grow: 1; overflow: auto">
+            <sc-for list="{{entries}}" as="e" hint-placeholder-count="8">
+              <div style="display: grid; grid-template-columns: 110px 130px 110px 1fr 100px 100px 110px; padding: 0 16px; height: 42px; align-items: center; font-size: 13px; border-bottom: 1px solid #F1F3F5">
+                <span style="color: #67707D" class="num">{{e.date}}</span>
+                <span><span style="font-size: 11px; padding: 2px 8px; border-radius: 10px; background: {{e.bg}}; color: {{e.ink}}; font-weight: 500">{{e.kind}}</span></span>
+                <a href="#" style="text-decoration: none; font-size: 12px" class="num">{{e.ref}}</a>
+                <span style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: #2F3A4B">{{e.desc}}</span>
+                <span style="text-align: end" class="num">{{e.debit}}</span>
+                <span style="text-align: end; color: #166534" class="num">{{e.credit}}</span>
+                <span style="text-align: end; font-weight: 600" class="num">{{e.bal}}</span>
+              </div>
+            </sc-for>
+          </div>
+        </div>
+      </section>
+
+      <!-- يسار: تسجيل سداد -->
+      <aside style="width: 380px; flex-shrink: 0; box-sizing: border-box; border-radius: 8px; background: #FFFFFF; border: 1px solid #E5E9EE; display: flex; flex-direction: column; overflow: hidden">
+        <div style="height: 52px; flex-shrink: 0; padding: 0 16px; display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid #E5E9EE">
+          <span style="font-weight: 600; font-size: 15px">تسجيل سداد</span>
+          <span style="font-size: 12px; color: #67707D">سند قبض جديد</span>
+        </div>
+        <div style="flex-grow: 1; min-height: 0; overflow: auto; padding: 14px 16px; display: flex; flex-direction: column; gap: 12px">
+          <div style="border-radius: 6px; background: #F8F9FA; border: 1px solid #E5E9EE; padding: 8px 12px; display: flex; justify-content: space-between; font-size: 13px"><span style="color: #67707D">الرصيد قبل السداد</span><span style="font-weight: 600" class="num">42,000</span></div>
+
+          <div style="display: flex; flex-direction: column; gap: 4px">
+            <label for="amt" style="font-size: 13px; font-weight: 500">المبلغ المستلم</label>
+            <input id="amt" type="text" value="25,000" class="num" style="height: 48px; box-sizing: border-box; padding: 0 12px; border-radius: 6px; border: 1px solid #0284C7; box-shadow: 0 0 0 3px rgba(2,132,199,0.12); background: #FFFFFF; color: #2F3A4B; font: inherit; font-size: 20px; font-weight: 600; text-align: end; outline: 0">
+          </div>
+
+          <div style="display: flex; flex-direction: column; gap: 4px">
+            <span style="font-size: 13px; font-weight: 500">وسيلة الاستلام</span>
+            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 8px">
+              <button style="height: 40px; border-radius: 6px; border: 1px solid #0284C7; background: #F0F9FF; color: #0369A1; font: inherit; font-size: 13px; font-weight: 600; cursor: pointer">نقدي — يدخل الدرج</button>
+              <button style="height: 40px; border-radius: 6px; border: 1px solid #E5E9EE; background: #FFFFFF; color: #2F3A4B; font: inherit; font-size: 13px; cursor: pointer">بنكك — بمرجع</button>
+            </div>
+          </div>
+
+          <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 8px">
+            <div style="display: flex; flex-direction: column; gap: 4px">
+              <label for="dt" style="font-size: 13px; font-weight: 500">التاريخ</label>
+              <input id="dt" type="text" value="24 نوفمبر 2026" style="height: 40px; box-sizing: border-box; padding: 0 12px; border-radius: 6px; border: 1px solid #E5E9EE; background: #FFFFFF; color: #2F3A4B; font: inherit; font-size: 13px; outline: 0">
+            </div>
+            <div style="display: flex; flex-direction: column; gap: 4px">
+              <label for="rcv" style="font-size: 13px; font-weight: 500">من استلم المبلغ</label>
+              <input id="rcv" type="text" value="خالد حسن" style="height: 40px; box-sizing: border-box; padding: 0 12px; border-radius: 6px; border: 1px solid #E5E9EE; background: #FFFFFF; color: #2F3A4B; font: inherit; font-size: 13px; outline: 0">
+            </div>
+          </div>
+
+          <div style="display: flex; flex-direction: column; gap: 6px">
+            <div style="display: flex; justify-content: space-between; align-items: center">
+              <span style="font-size: 13px; font-weight: 500">التخصيص — الأقدم أولاً</span>
+              <a href="#" style="font-size: 12px; text-decoration: none">تعديل يدوي</a>
+            </div>
+            <div style="border-radius: 6px; border: 1px solid #E5E9EE; overflow: hidden; font-size: 13px">
+              <sc-for list="{{alloc}}" as="a" hint-placeholder-count="3">
+                <div style="display: grid; grid-template-columns: 1fr 90px 90px; padding: 8px 12px; align-items: center; border-bottom: 1px solid #F1F3F5; background: {{a.bg}}">
+                  <div style="display: flex; flex-direction: column; line-height: 17px"><span class="num" style="font-weight: 500">{{a.ref}}</span><span style="font-size: 11px; color: #67707D">{{a.due}}</span></div>
+                  <span style="text-align: end; color: #67707D" class="num">{{a.open}}</span>
+                  <span style="text-align: end; font-weight: 600; color: {{a.ink}}" class="num">{{a.pay}}</span>
+                </div>
+              </sc-for>
+            </div>
+          </div>
+
+          <div style="border-radius: 6px; background: #F0F9FF; border: 1px solid #BAE6FD; padding: 10px 12px; display: flex; flex-direction: column; gap: 4px; font-size: 13px">
+            <div style="display: flex; justify-content: space-between"><span style="color: #67707D">المستلم</span><span class="num">25,000</span></div>
+            <div style="display: flex; justify-content: space-between"><span style="color: #67707D">المخصص لفواتير</span><span class="num">25,000</span></div>
+            <div style="display: flex; justify-content: space-between"><span style="color: #67707D">رصيد مقدم للعميل</span><span class="num">0</span></div>
+            <div style="height: 1px; background: #BAE6FD; margin: 2px 0"></div>
+            <div style="display: flex; justify-content: space-between; font-weight: 600"><span>الرصيد بعد السداد</span><span class="num">17,000</span></div>
+          </div>
+          <span style="font-size: 12px; color: #67707D; line-height: 18px">هذا تحصيل دين سابق؛ لا يُحتسب ضمن مبيعات اليوم، ويُضاف النقدي إلى درج الوردية المفتوحة.</span>
+        </div>
+        <div style="flex-shrink: 0; padding: 12px 16px; border-top: 1px solid #E5E9EE; display: flex; gap: 8px">
+          <button style="height: 48px; padding: 0 16px; border-radius: 6px; border: 1px solid #E5E9EE; background: #FFFFFF; color: #2F3A4B; font: inherit; font-size: 14px; cursor: pointer">إلغاء</button>
+          <button style="flex-grow: 1; height: 48px; border-radius: 6px; border: 0; background: #0284C7; color: #FFFFFF; font: inherit; font-size: 15px; font-weight: 700; cursor: pointer">حفظ السند وطباعة الإيصال</button>
+        </div>
+      </aside>
+    </main>
+  </div>
+
+  <footer style="height: 32px; flex-shrink: 0; box-sizing: border-box; padding: 0 20px; display: flex; align-items: center; gap: 16px; background: #FFFFFF; border-top: 1px solid #E5E9EE; font-size: 12px; color: #67707D">
+    <span style="display: flex; align-items: center; gap: 6px"><span style="width: 7px; height: 7px; border-radius: 50%; background: #22C55E; display: inline-block"></span>قاعدة البيانات</span>
+    <span style="display: flex; align-items: center; gap: 6px"><span style="width: 7px; height: 7px; border-radius: 50%; background: #22C55E; display: inline-block"></span>الطابعة</span>
+    <div style="flex-grow: 1"></div>
+    <span>مدعوم من ستينج سيستم</span>
+  </footer>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1366,"height":768}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const inv = { bg: '#E0F2FE', ink: '#0369A1', kind: 'فاتورة آجلة' };
+    const pay = { bg: '#DCFCE7', ink: '#166534', kind: 'سداد' };
+    const ret = { bg: '#FEF3C7', ink: '#92400E', kind: 'مرتجع' };
+    const opn = { bg: '#F1F3F5', ink: '#2F3A4B', kind: 'رصيد افتتاحي' };
+    const entries = [
+      { ...opn, date: '1 سبتمبر', ref: 'OB-0041', desc: 'رصيد من الدفتر الورقي — بموافقة المالك', debit: '15,000', credit: '', bal: '15,000' },
+      { ...pay, date: '12 سبتمبر', ref: 'RCV-000210', desc: 'سداد نقدي — استلمه أحمد', debit: '', credit: '15,000', bal: '0' },
+      { ...inv, date: '20 سبتمبر', ref: 'SAL-000088', desc: 'مشتريات متنوعة · نقدي 5,000 + آجل 20,000', debit: '20,000', credit: '', bal: '20,000' },
+      { ...ret, date: '22 سبتمبر', ref: 'RET-000012', desc: 'مرتجع من SAL-000088 — خُصم من الدين', debit: '', credit: '2,000', bal: '18,000' },
+      { ...pay, date: '5 أكتوبر', ref: 'RCV-000244', desc: 'تحويل بنكك — مرجع 55821 — مؤكد', debit: '', credit: '18,000', bal: '0' },
+      { ...inv, date: '15 أكتوبر', ref: 'SAL-000101', desc: 'كرتونة زيت + سكر 10 كجم · آجل بالكامل', debit: '30,000', credit: '', bal: '30,000' },
+      { ...inv, date: '2 نوفمبر', ref: 'SAL-000117', desc: 'مواد غذائية · آجل بالكامل', debit: '12,000', credit: '', bal: '42,000' },
+      { bg: '#FEE2E2', ink: '#991B1B', kind: 'معلّق', date: '18 نوفمبر', ref: 'RCV-000301', desc: 'تحويل بنكك 10,000 بانتظار التأكيد — لا يخفض الرصيد بعد', debit: '', credit: '', bal: '42,000' }
+    ];
+    const alloc = [
+      { ref: 'SAL-000101', due: 'استحقاق 14 نوفمبر · متأخر', open: '30,000', pay: '25,000', ink: '#166534', bg: '#F0FDF4' },
+      { ref: 'SAL-000117', due: 'استحقاق 2 ديسمبر', open: '12,000', pay: '0', ink: '#67707D', bg: '#FFFFFF' }
+    ];
+    return { entries, alloc };
+  }
+}
+</script>
+</body>
+</html>

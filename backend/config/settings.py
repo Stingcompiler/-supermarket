@@ -21,8 +21,17 @@ INSTALLED_APPS = [
     "django.contrib.auth",
     "rest_framework",
     "backend.core",
+    "backend.accounts",
+    "backend.catalog",
+    "backend.inventory",
+    "backend.parties",
+    "backend.sales",
+    "backend.cash",
+    "backend.ledger",
+    "backend.backup",
     "backend.printing",
 ]
+AUTH_USER_MODEL = "accounts.User"
 
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",

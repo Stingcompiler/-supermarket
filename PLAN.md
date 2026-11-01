@@ -7,12 +7,12 @@
 
 ## الحالة
 
-- **الجلسة الحالية:** 1 — مراجعة بوابة المرحلة 1 (Fable 5.1) — **مكتملة؛ بانتظار الاختبار اليدوي للمالك (القسم 2.5) وتأكيد البوابة كتابةً.** لا جلسة تالية قبل ذلك. بعد التأكيد: الجلسة 2أ — نواة المرحلة 2 بـ**Fable 5.1** (جلسة جديدة).
-- **المنجز:** الوحدات 1.1–1.14 (Opus 5.5) + مراجعة البوابة بإصلاحات D-023–D-026 (Fable 5.1). التقرير في القسم 5.
-- **نتائج آلية بعد المراجعة:** 75 pytest + 4 vitest ناجحة؛ ruff وeslint وtsc نظيفة؛ `build.py --smoke-only` ناجح على macOS؛ الحزمة تطبع الفاتورة التجريبية إلى طابعة ملف.
-- **المتبقي على المالك:** (1) Windows: وضع WebView2 offline في `installer/redist/` ثم `uv run python build.py --smoke` ثم القسم 2.5 كاملاً؛ (2) macOS: `.dmg` على ماك آخر + طابعة CUPS؛ (3) كتابة نتيجة البوابة هنا بتاريخها. ما يفشل يُسجَّل في `KNOWN_LIMITS.md` ويُفتح له إصلاح قبل المرحلة 2.
-- **آخر نقطة تبديل:** 1 — نُفِّذت (Opus → Fable للمراجعة). لم يُلمس أي مسار محمي؛ `services/` و`ledger/` و`backup/` فارغة.
-- **المرحلة الجارية:** 1 (بانتظار اختبار المالك).
+- **الجلسة الحالية:** 2أ — نواة المرحلة 2 (Fable 5.1) — **وصلت إلى نقطة التبديل 2أ**. التالي: الجلسة 2ب بـ**Opus 5.5** (جلسة جديدة).
+- **المنجز (2أ، 2026-11-01):** الوحدات 2أ.1–2أ.8 كلها: uuid7 والمال؛ نموذج البيانات الأدنى بترحيلاته (9 تطبيقات)؛ `services/posting.py` بثمانية أوامر اعتماد في معاملة واحدة بمفتاح تكرار؛ `ledger/` (FIFO، الموقف الموقَّع، الكشف)؛ `inventory/costing.py`؛ `backup/` كاملة (عبارة، Argon2id، AES-GCM، لقطة، manifest، إنشاء ذري، استعادة بمجلد مرحلي ومنع zip-slip، استعادة حية بنسخة أمان، استيراد للقراءة)؛ `rebuild_balances`؛ سيناريو البوابة آلياً بأرقام معلومة مع استعادة حية. القرارات D-027–D-040.
+- **نتائج آلية:** `uv run pytest`: 119 ناجحاً (منها قتل العملية قبل الالتزام، والسيناريو في عملية فرعية)؛ ruff نظيف؛ `makemigrations --check` نظيف.
+- **ما تحتاجه 2ب من النواة (واجهة الاستدعاء):** `posting.open_shift/close_shift/post_opening_stock/post_sale/post_receipt/confirm_bank_transfer/reverse_sale/reverse_receipt` (كلها تعيد `PostResult(document_id, result, replayed)` وترفع `services.exceptions.*`)؛ `ledger.position.compute_position/statement`؛ `backup.phrase.generate/is_valid`، `backup.crypto.derive_key/store_device_key/load_device_key`، `backup.archive.create_backup`، `backup.restore.inspect/key_from_phrase/restore_live`، `backup.reader.import_for_reader`؛ `rebuild_balances.rebuild`. **لا تعديل عليها في 2ب؛ الحاجات تُسجَّل في DECISIONS (ب).**
+- **آخر نقطة تبديل:** 2أ — وصلت إليها. المتبقي لـOpus 5.5: 2ب كاملة وفق القسم 2 (API، الإعداد الأول، الدخول وPIN، الشاشات الست، وضع المدير 403، النسخة إلى الفلاشة)، ثم نقطة التبديل 2ب.
+- **المرحلة الجارية:** 2.
 - **بوابات مؤكدة من المالك كتابةً:** المرحلة 1 — 2026-11-01 (بلا اختبار يدوي؛ انظر القسم 5).
 ---
 

@@ -160,7 +160,9 @@ export function ShiftScreen() {
             </p>
           ))}
         </section>
-        <Button onClick={() => navigate("/dashboard")}>{t("common.done")}</Button>
+        <div className="row">
+          <Button onClick={() => navigate("/dashboard")}>{t("common.done")}</Button>
+        </div>
       </AppShell>
     );
   }

@@ -12,7 +12,7 @@ import {
   MoneyValue,
   StatusBadge,
 } from "../components/ui";
-import { dateOnly, dateTime, parseAmount } from "../format";
+import { dateOnly, dateTime, money, parseAmount } from "../format";
 import { get, HttpError, newKey, post } from "../http";
 import { t, type MessageKey } from "../i18n";
 import { canSell, isSupervisor, useSession } from "../session";
@@ -134,7 +134,7 @@ export function StatementScreen() {
         <MetricCard
           label={t("stmt.balance")}
           value={<MoneyValue amount={c.receivable} big />}
-          note={`${t("cust.limit")}: ${c.credit_limit}`}
+          note={`${t("cust.limit")}: ${money(c.credit_limit)}`}
         />
         <MetricCard
           label={t("stmt.credit")}

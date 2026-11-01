@@ -30,6 +30,7 @@ INSTALLED_APPS = [
     "backend.ledger",
     "backend.backup",
     "backend.printing",
+    "backend.api",
 ]
 AUTH_USER_MODEL = "accounts.User"
 
@@ -37,9 +38,11 @@ MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
     "backend.core.middleware.BootSecretMiddleware",
+    "backend.core.middleware.ReaderModeMiddleware",
     "backend.core.middleware.WriteGateMiddleware",
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
+    "backend.core.middleware.ApiCsrfMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
 ]
 
@@ -86,8 +89,9 @@ STATIC_URL = "assets/"
 REST_FRAMEWORK = {
     "DEFAULT_RENDERER_CLASSES": ["rest_framework.renderers.JSONRenderer"],
     "DEFAULT_PARSER_CLASSES": ["rest_framework.parsers.JSONParser"],
-    "DEFAULT_AUTHENTICATION_CLASSES": ["rest_framework.authentication.SessionAuthentication"],
-    "DEFAULT_PERMISSION_CLASSES": ["rest_framework.permissions.AllowAny"],
+    "DEFAULT_AUTHENTICATION_CLASSES": ["backend.api.auth.StaffSessionAuthentication"],
+    "DEFAULT_PERMISSION_CLASSES": ["rest_framework.permissions.IsAuthenticated"],
+    "EXCEPTION_HANDLER": "backend.api.errors.handler",
     "UNAUTHENTICATED_USER": None,
 }
 

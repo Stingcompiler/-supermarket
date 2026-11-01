@@ -46,6 +46,8 @@ class ReceiptData:
     reference: str = ""
     is_test: bool = False
     footer_lines: list[str] = field(default_factory=list)
+    banner: str = ""  # مثلاً «نسخة» عند إعادة الطباعة
+    totals: list[tuple[str, str]] = field(default_factory=list)  # (تسمية، قيمة) بعد الإجمالي
 
 
 def sample_test_receipt(now: datetime) -> ReceiptData:
@@ -227,6 +229,9 @@ def render(data: ReceiptData, paper_mm: int) -> Image.Image:
     if data.is_test:
         c.center(TEST_BANNER, size=20, bold=True, invert=True)
         c.gap()
+    if data.banner:
+        c.center(data.banner, size=20, bold=True, invert=True)
+        c.gap()
     c.center(data.store_name, size=28, bold=True)
     c.gap(2)
     c.row("التاريخ", data.issued_at.strftime("%Y-%m-%d  %H:%M"), size=19)
@@ -240,6 +245,8 @@ def render(data: ReceiptData, paper_mm: int) -> Image.Image:
         c.gap(2)
     c.rule(dashed=False)
     c.row("الإجمالي", f"{money(data.total)} {CURRENCY}", size=28, bold=True)
+    for label, value in data.totals:
+        c.row(label, value, size=20)
     c.rule()
 
     for text in data.footer_lines:

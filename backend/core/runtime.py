@@ -37,3 +37,28 @@ def resume_writes() -> None:
 
 def accepting_writes() -> bool:
     return _accepting_writes
+
+
+# ---------- الوضع: متجر أو قراءة نسخة (وضع المدير) ----------
+
+STORE = "store"
+READER = "reader"
+_mode = STORE
+_reader_info: dict | None = None
+
+
+def mode() -> str:
+    return _mode
+
+
+def reader_info() -> dict | None:
+    return _reader_info
+
+
+def set_mode(new_mode: str, info: dict | None = None) -> None:
+    global _mode, _reader_info
+    if new_mode not in (STORE, READER):
+        raise ValueError(new_mode)
+    with _lock:
+        _mode = new_mode
+        _reader_info = info if new_mode == READER else None

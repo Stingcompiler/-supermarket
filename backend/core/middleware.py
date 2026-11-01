@@ -64,3 +64,45 @@ class WriteGateMiddleware:
 
 def _forbidden():
     return JsonResponse({"error": "forbidden", "detail": "جلسة محلية غير صالحة."}, status=403)
+
+
+READER_WRITE_ALLOWLIST = ("/api/auth/login/", "/api/auth/logout/", "/api/reader/exit/")
+
+
+class ReaderModeMiddleware:
+    """وضع المدير: كل طلب غير قراءة يُرفض 403 على مستوى الخادم (عدا الدخول والخروج)."""
+
+    def __init__(self, get_response):
+        self.get_response = get_response
+
+    def __call__(self, request):
+        if (
+            runtime.mode() == runtime.READER
+            and request.method not in SAFE_METHODS
+            and request.path not in READER_WRITE_ALLOWLIST
+        ):
+            return JsonResponse(
+                {"error": "read_only", "detail": "وضع التقارير — قراءة فقط. لا تُسجَّل أي عملية."},
+                status=403,
+            )
+        return self.get_response(request)
+
+
+class ApiCsrfMiddleware:
+    """CSRF مفروض على كل طلب كتابة تحت /api/ حتى لو كان العرض معفى (DRF يعفي APIView)."""
+
+    def __init__(self, get_response):
+        from django.middleware.csrf import CsrfViewMiddleware
+
+        self.get_response = get_response
+        self._csrf = CsrfViewMiddleware(get_response)
+
+    def __call__(self, request):
+        if request.path.startswith("/api/") and request.method not in SAFE_METHODS:
+            self._csrf.process_request(request)
+            rejection = self._csrf.process_view(request, None, (), {})
+            if rejection is not None:
+                return JsonResponse(
+                    {"error": "csrf", "detail": "رمز الحماية مفقود؛ أعد تحميل الصفحة."}, status=403
+                )
+        return self.get_response(request)

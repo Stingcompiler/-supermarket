@@ -56,3 +56,42 @@ class User(AbstractBaseUser):
     @property
     def role_code(self) -> str:
         return self.role_id
+
+
+class Permission(models.Model):
+    """صلاحية إجراء (أمر العمل القسم 5). `delegable`: يجوز للمالك منحها لمستخدم خارج دوره."""
+
+    code = models.CharField(max_length=40, primary_key=True)
+    name_ar = models.CharField(max_length=120)
+    delegable = models.BooleanField(default=True)
+
+    class Meta:
+        db_table = "accounts_permission"
+
+
+class RolePermission(models.Model):
+    """تعديل المالك لافتراضي الدور (الافتراضي نفسه في الشيفرة: accounts/permissions.py)."""
+
+    role = models.ForeignKey(Role, on_delete=models.CASCADE, related_name="permission_overrides")
+    permission = models.ForeignKey(Permission, on_delete=models.CASCADE, related_name="+")
+    granted = models.BooleanField()
+    changed_by = models.ForeignKey(User, on_delete=models.PROTECT, related_name="+")
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = "accounts_role_permission"
+        constraints = [models.UniqueConstraint(fields=["role", "permission"], name="uq_role_perm")]
+
+
+class UserPermission(models.Model):
+    """تفويض أو سحب لمستخدم بعينه؛ يتقدم على صلاحيات الدور."""
+
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name="permission_overrides")
+    permission = models.ForeignKey(Permission, on_delete=models.CASCADE, related_name="+")
+    granted = models.BooleanField()
+    granted_by = models.ForeignKey(User, on_delete=models.PROTECT, related_name="+")
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = "accounts_user_permission"
+        constraints = [models.UniqueConstraint(fields=["user", "permission"], name="uq_user_perm")]

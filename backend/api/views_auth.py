@@ -16,6 +16,7 @@ from backend.core import runtime, store_settings
 from backend.core.models import Store
 from backend.core.version import app_version
 
+from .audit import record
 from .auth import LoginError, check_credentials, end_session, set_pin, start_session
 
 ROLE_LABELS_EN = {
@@ -32,7 +33,11 @@ _pending: dict | None = None
 
 
 def user_json(u: User) -> dict:
+    from backend.accounts.permissions import effective_perms
+
     return {
+        "perms": effective_perms(u),
+        "is_active": u.is_active,
         "id": str(u.id),
         "username": u.username,
         "display_name": u.display_name,
@@ -230,19 +235,30 @@ class StaffSerializer(serializers.Serializer):
     pin = serializers.RegexField(r"^\d{4,6}$", required=False)
 
 
+def _owner_only(request):
+    from backend.accounts.permissions import has_perm
+
+    if not has_perm(request.user, "staff.manage"):
+        return Response(
+            {"error": "permission_denied", "detail": "المالك فقط يدير الموظفين"}, status=403
+        )
+    return None
+
+
 class StaffView(APIView):
-    """إضافة موظف (المالك فقط في 2ب؛ المصفوفة الكاملة في المرحلة 3)."""
+    """الموظفون: قائمة للجميع المصادَقين، والإضافة للمالك."""
 
     def get(self, request):
         return Response(
-            [user_json(u) for u in User.objects.select_related("role").order_by("display_name")]
+            [
+                user_json(u)
+                for u in User.objects.select_related("role").order_by("-is_active", "display_name")
+            ]
         )
 
     def post(self, request):
-        if request.user.role_id != RoleCode.OWNER:
-            return Response(
-                {"error": "permission_denied", "detail": "المالك فقط يضيف موظفين"}, status=403
-            )
+        if (denied := _owner_only(request)) is not None:
+            return denied
         ser = StaffSerializer(data=request.data)
         ser.is_valid(raise_exception=True)
         d = ser.validated_data
@@ -254,7 +270,163 @@ class StaffView(APIView):
         if d.get("pin"):
             set_pin(user, d["pin"])
             user.save()
+        record(
+            request.user,
+            "staff.create",
+            "user",
+            user.id,
+            {"username": user.username, "role": user.role_id},
+        )
         return Response(user_json(user), status=201)
+
+
+class StaffDetailView(APIView):
+    """تعديل موظف: تعطيل/تفعيل (لا حذف)، الاسم، الدور، إعادة تعيين كلمة المرور أو PIN."""
+
+    def patch(self, request, pk):
+        if (denied := _owner_only(request)) is not None:
+            return denied
+        user = User.objects.select_related("role").get(pk=pk)
+        if user.role_id == RoleCode.OWNER:
+            return Response(
+                {"error": "invalid", "detail": "حساب المالك لا يُعدَّل من هنا"}, status=422
+            )
+        changes = {}
+        if "is_active" in request.data:
+            user.is_active = bool(request.data["is_active"])
+            changes["is_active"] = user.is_active
+        if "display_name" in request.data:
+            user.display_name = str(request.data["display_name"])[:80]
+            changes["display_name"] = user.display_name
+        if "role" in request.data:
+            role = str(request.data["role"])
+            if role not in (RoleCode.MANAGER, RoleCode.CASHIER, RoleCode.STOCK, RoleCode.REPORTS):
+                return Response({"error": "invalid", "detail": "دور غير صالح"}, status=422)
+            user.role = Role.objects.get(code=role)
+            changes["role"] = role
+        if request.data.get("password"):
+            if len(str(request.data["password"])) < 8:
+                return Response(
+                    {"error": "invalid", "detail": "كلمة المرور 8 أحرف على الأقل"}, status=422
+                )
+            user.set_password(str(request.data["password"]))
+            changes["password"] = "reset"
+        if request.data.get("pin"):
+            try:
+                set_pin(user, str(request.data["pin"]))
+            except ValueError as exc:
+                return Response({"error": "invalid", "detail": str(exc)}, status=422)
+            changes["pin"] = "reset"
+        user.save()
+        record(request.user, "staff.update", "user", user.id, changes)
+        return Response(user_json(user))
+
+
+class PermissionMatrixView(APIView):
+    """مصفوفة الأدوار × الصلاحيات وتفويضات المستخدمين. القراءة لكل مصادَق؛ التعديل للمالك."""
+
+    def get(self, request):
+        from backend.accounts.models import RolePermission, UserPermission
+        from backend.accounts.permissions import CATALOG, role_default, role_has
+
+        roles = [r for r in Role.objects.order_by("code")]
+        return Response(
+            {
+                "permissions": [
+                    {"code": c, "name_ar": n, "delegable": dlg}
+                    for c, (n, _r, dlg) in CATALOG.items()
+                ],
+                "roles": [
+                    {
+                        "code": r.code,
+                        "name_ar": r.name_ar,
+                        "grants": {c: role_has(r.code, c) for c in CATALOG},
+                        "defaults": {
+                            c: r.code == RoleCode.OWNER or role_default(r.code, c) for c in CATALOG
+                        },
+                    }
+                    for r in roles
+                ],
+                "role_overrides": [
+                    {"role": o.role_id, "permission": o.permission_id, "granted": o.granted}
+                    for o in RolePermission.objects.all()
+                ],
+                "user_overrides": [
+                    {
+                        "user_id": str(o.user_id),
+                        "user": o.user.display_name,
+                        "permission": o.permission_id,
+                        "granted": o.granted,
+                        "granted_by": o.granted_by.display_name,
+                        "at": o.created_at.isoformat(),
+                    }
+                    for o in UserPermission.objects.select_related("user", "granted_by")
+                ],
+            }
+        )
+
+    def put(self, request):
+        """{role|user_id, permission, granted}؛ granted=null يعيد الافتراضي."""
+        from backend.accounts.models import RolePermission, UserPermission
+        from backend.accounts.permissions import CATALOG
+
+        if (denied := _owner_only(request)) is not None:
+            return denied
+        code = str(request.data.get("permission", ""))
+        if code not in CATALOG:
+            return Response({"error": "invalid", "detail": "صلاحية غير معروفة"}, status=422)
+        granted = request.data.get("granted")
+        if granted is not None and not isinstance(granted, bool):
+            return Response(
+                {"error": "invalid", "detail": "granted قيمة منطقية أو null"}, status=422
+            )
+        if "role" in request.data:
+            role = str(request.data["role"])
+            if role == RoleCode.OWNER:
+                return Response(
+                    {"error": "invalid", "detail": "المالك يملك كل الصلاحيات"}, status=422
+                )
+            if granted is None:
+                RolePermission.objects.filter(role_id=role, permission_id=code).delete()
+            else:
+                RolePermission.objects.update_or_create(
+                    role_id=role,
+                    permission_id=code,
+                    defaults={"granted": granted, "changed_by": request.user},
+                )
+            record(
+                request.user,
+                "permission.role",
+                "role",
+                None,
+                {"role": role, "permission": code, "granted": granted},
+            )
+        elif "user_id" in request.data:
+            user = User.objects.get(pk=request.data["user_id"])
+            if user.role_id == RoleCode.OWNER:
+                return Response(
+                    {"error": "invalid", "detail": "المالك يملك كل الصلاحيات"}, status=422
+                )
+            if granted is True and not CATALOG[code][2]:
+                return Response({"error": "invalid", "detail": "هذه الصلاحية لا تُفوَّض"}, status=422)
+            if granted is None:
+                UserPermission.objects.filter(user=user, permission_id=code).delete()
+            else:
+                UserPermission.objects.update_or_create(
+                    user=user,
+                    permission_id=code,
+                    defaults={"granted": granted, "granted_by": request.user},
+                )
+            record(
+                request.user,
+                "permission.user",
+                "user",
+                user.id,
+                {"permission": code, "granted": granted},
+            )
+        else:
+            return Response({"error": "invalid", "detail": "حدد role أو user_id"}, status=422)
+        return self.get(request)
 
 
 class MyPinView(APIView):

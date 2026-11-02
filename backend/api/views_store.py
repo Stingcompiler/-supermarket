@@ -10,6 +10,7 @@ from rest_framework import serializers
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from backend.accounts.permissions import has_perm
 from backend.backup.models import BackupArtifact
 from backend.cash.models import CashKind, CashMovement, Shift, ShiftStatus
 from backend.catalog.models import Barcode, Product, Unit
@@ -35,9 +36,9 @@ log = logging.getLogger(__name__)
 # ---------- الأصناف ----------
 
 
-def product_json(p: Product) -> dict:
+def product_json(p: Product, show_cost: bool = False) -> dict:
     bal = getattr(p, "balance", None)
-    return {
+    data = {
         "id": str(p.id),
         "sku": p.sku,
         "name_ar": p.name_ar,
@@ -59,7 +60,12 @@ def product_json(p: Product) -> dict:
             }
             for u in p.units.all()
         ],
+        "category_id": str(p.category_id) if getattr(p, "category_id", None) else None,
     }
+    # التكلفة لا تظهر في أي رد لمن لا يملك cost.view (لا قيمة محجوبة في معاينة أو تلميح)
+    if show_cost:
+        data["avg_cost_milli"] = bal.avg_cost_milli if bal else 0
+    return data
 
 
 def _products_qs():
@@ -81,7 +87,7 @@ class ProductCreateSerializer(serializers.Serializer):
 
 
 class ProductsView(APIView):
-    permission_classes = [P.roles(P.STOCK, safe_allowed=P.READ_ALL)]
+    permission_classes = [P.perm("catalog.manage", safe_allowed=P.READ_ALL)]
 
     def get(self, request):
         q = request.query_params.get("q", "").strip()
@@ -90,7 +96,8 @@ class ProductsView(APIView):
             qs = qs.filter(
                 Q(name_ar__icontains=q) | Q(sku__iexact=q) | Q(barcodes__code=q)
             ).distinct()
-        return Response([product_json(p) for p in qs.order_by("name_ar")[:60]])
+        show = has_perm(request.user, "cost.view")
+        return Response([product_json(p, show) for p in qs.order_by("name_ar")[:60]])
 
     def post(self, request):
         ser = ProductCreateSerializer(
@@ -199,7 +206,7 @@ class CustomerSerializer(serializers.Serializer):
 
 
 class CustomersView(APIView):
-    permission_classes = [P.roles(P.SALE, safe_allowed=P.READ_ALL)]
+    permission_classes = [P.perm("customer.create", safe_allowed=P.READ_ALL)]
 
     def get(self, request):
         q = request.query_params.get("q", "").strip()
@@ -239,7 +246,9 @@ class CustomersView(APIView):
         )
         ser.is_valid(raise_exception=True)
         d = ser.validated_data
-        if (d["credit_allowed"] or d["credit_limit"]) and request.user.role_id not in P.SUPERVISOR:
+        if (d["credit_allowed"] or d["credit_limit"]) and not has_perm(
+            request.user, "customer.credit"
+        ):
             return Response(
                 {"error": "permission_denied", "detail": "تفعيل الآجل والسقف للمدير أو المالك"},
                 status=403,
@@ -264,7 +273,7 @@ class CustomersView(APIView):
 
 
 class CustomerDetailView(APIView):
-    permission_classes = [P.roles(P.SUPERVISOR, safe_allowed=P.READ_ALL)]
+    permission_classes = [P.perm("customer.credit", safe_allowed=P.READ_ALL)]
 
     def get(self, request, pk):
         c = Customer.objects.get(pk=pk)
@@ -357,7 +366,7 @@ class ReceiptCreateSerializer(serializers.Serializer):
 
 
 class CustomerReceiptsView(APIView):
-    permission_classes = [P.roles(P.SALE)]
+    permission_classes = [P.perm("sale.post")]
 
     def post(self, request, pk):
         ser = ReceiptCreateSerializer(data=request.data)
@@ -382,7 +391,7 @@ class CustomerReceiptsView(APIView):
 
 
 class BankPaymentsView(APIView):
-    permission_classes = [P.roles(P.SUPERVISOR, safe_allowed=P.READ_ALL)]
+    permission_classes = [P.perm("bank.confirm", safe_allowed=P.READ_ALL)]
 
     def get(self, request):
         qs = SalePayment.objects.select_related("sale", "sale__customer").filter(
@@ -408,7 +417,7 @@ class BankPaymentsView(APIView):
 
 
 class BankDecisionView(APIView):
-    permission_classes = [P.roles(P.SUPERVISOR)]
+    permission_classes = [P.perm("bank.confirm")]
 
     def post(self, request, pk):
         decision = request.data.get("decision")
@@ -463,7 +472,7 @@ class CurrentShiftView(APIView):
 
 
 class OpenShiftView(APIView):
-    permission_classes = [P.roles(P.SALE)]
+    permission_classes = [P.perm("shift.own")]
 
     def post(self, request):
         amount = request.data.get("opening_cash")
@@ -475,7 +484,7 @@ class OpenShiftView(APIView):
 
 
 class CloseShiftView(APIView):
-    permission_classes = [P.roles(P.SALE)]
+    permission_classes = [P.perm("shift.own")]
 
     def post(self, request, pk):
         counted = request.data.get("counted_cash")
@@ -572,7 +581,7 @@ def sale_json(s: Sale) -> dict:
 
 
 class SalesView(APIView):
-    permission_classes = [P.roles(P.SALE, safe_allowed=P.READ_ALL)]
+    permission_classes = [P.perm("sale.post", safe_allowed=P.READ_ALL)]
 
     def get(self, request):
         qs = Sale.objects.select_related("customer", "posted_by").order_by("-sequence")
@@ -643,7 +652,7 @@ class SaleDetailView(APIView):
 class SalePrintView(APIView):
     """الطباعة بعد الحفظ وليست جزءاً منه: فشلها لا يمس الفاتورة."""
 
-    permission_classes = [P.roles(P.SALE)]
+    permission_classes = [P.perm("sale.post")]
 
     def post(self, request, pk):
         sale = Sale.objects.select_related("customer", "posted_by").get(pk=pk)

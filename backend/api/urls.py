@@ -14,6 +14,8 @@ urlpatterns = [
     path("auth/me/", A.MeView.as_view()),
     path("auth/pin/", A.MyPinView.as_view()),
     path("staff/", A.StaffView.as_view()),
+    path("staff/<uuid:pk>/", A.StaffDetailView.as_view()),
+    path("permissions/", A.PermissionMatrixView.as_view()),
     path("products/", S.ProductsView.as_view()),
     path("products/barcode/<str:code>/", S.ProductByBarcodeView.as_view()),
     path("customers/", S.CustomersView.as_view()),

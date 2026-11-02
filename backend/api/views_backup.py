@@ -151,7 +151,7 @@ class DestinationsView(APIView):
 
 
 class CreateBackupView(APIView):
-    permission_classes = [P.roles(P.SALE)]  # الكاشير المفوَّض ينشئ نسخة دون معرفة العبارة
+    permission_classes = [P.perm("backup.create")]  # الكاشير المفوَّض ينشئ نسخة دون معرفة العبارة
 
     def post(self, request):
         dest = str(request.data.get("destination") or "local")

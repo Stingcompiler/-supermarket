@@ -31,6 +31,7 @@ INSTALLED_APPS = [
     "backend.ledger",
     "backend.backup",
     "backend.printing",
+    "backend.alerts",
     "backend.api",
 ]
 AUTH_USER_MODEL = "accounts.User"

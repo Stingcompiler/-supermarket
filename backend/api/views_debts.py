@@ -11,6 +11,7 @@ from django.utils import timezone
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from backend.alerts import engine as alerts
 from backend.cash.models import Shift, ShiftStatus
 from backend.core.models import AuditEvent, DocumentStatus
 from backend.ledger import aging
@@ -168,7 +169,9 @@ class SalesReturnCreateView(APIView):
             customer_credit=d.get("customer_credit", 0),
             shift_id=str(shift.id) if shift and d.get("cash_refund") else None,
         )
+        mark = alerts.stock_mark()
         res = posting.post_sales_return(request.user, data, idempotency_key(request))
+        alerts.on_stock_moved_after(mark)
         return Response(
             {"result": res.result, "id": str(res.document_id), "replayed": res.replayed},
             status=200 if res.replayed else 201,

@@ -525,8 +525,11 @@ class CloseShiftView(APIView):
         )
         backup = None
         if not res.replayed:
+            from backend.alerts import engine as alerts
+
             from .views_backup import backup_after_shift_close
 
+            alerts.on_shift_closed(Shift.objects.select_related("close").get(pk=pk))
             backup = backup_after_shift_close(request.user)
         return Response({"summary": res.result, "replayed": res.replayed, "backup": backup})
 
@@ -662,6 +665,10 @@ class SalesView(APIView):
         )
         res = posting.post_sale(request.user, data, key)
         sale = Sale.objects.select_related("customer", "posted_by").get(pk=res.document_id)
+        if not res.replayed:
+            from backend.alerts import engine as alerts
+
+            alerts.on_sale_posted(sale, res.result, request.user)
         return Response(
             {"sale": sale_json(sale), "result": res.result, "replayed": res.replayed},
             status=200 if res.replayed else 201,

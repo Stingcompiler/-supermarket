@@ -1,5 +1,6 @@
 from django.urls import path
 
+from . import views_alerts as AL
 from . import views_audit as AU
 from . import views_auth as A
 from . import views_backup as B
@@ -96,4 +97,15 @@ urlpatterns = [
     path("restore/", B.RestoreView.as_view()),
     path("reader/open/", B.ReaderOpenView.as_view()),
     path("reader/exit/", B.ReaderExitView.as_view()),
+    path("alerts/", AL.AlertListView.as_view()),
+    path("alerts/feed/", AL.AlertFeedView.as_view()),
+    path("alerts/run/", AL.AlertRunView.as_view()),
+    path("alerts/read-all/", AL.AlertReadView.as_view()),
+    path("alerts/<uuid:pk>/read/", AL.AlertReadView.as_view()),
+    path("alerts/<uuid:pk>/approve/", AL.AlertApproveView.as_view()),
+    path("sounds/", AL.SoundsView.as_view()),
+    path("sounds/import/", AL.SoundImportView.as_view()),
+    path("sounds/levels/<str:level>/", AL.SoundLevelView.as_view()),
+    path("sounds/builtin/<str:level>/", AL.SoundFileView.as_view()),
+    path("sounds/<uuid:pk>/file/", AL.SoundFileView.as_view()),
 ]

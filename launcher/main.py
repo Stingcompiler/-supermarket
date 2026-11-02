@@ -127,6 +127,9 @@ def start_backend(watch: Stopwatch) -> tuple[LocalServer, str]:
         server.stop(timeout=2)
         raise RuntimeError("الخادم المحلي لم يستجب خلال 15 ثانية")
     watch.mark("health.ok")
+    from backend.alerts import scheduler as alert_scheduler
+
+    alert_scheduler.start_global()  # فحص تعويضي فوري ثم دوري أثناء التشغيل فقط
     return server, secret
 
 
@@ -134,6 +137,9 @@ def shutdown(server: LocalServer | None, lock: InstanceLock) -> None:
     runtime.stop_accepting_writes()
     try:
         if server is not None:
+            from backend.alerts import scheduler as alert_scheduler
+
+            alert_scheduler.stop_global()
             server.stop()
         _checkpoint_database()
     finally:

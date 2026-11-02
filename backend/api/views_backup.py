@@ -3,6 +3,7 @@
 import logging
 from pathlib import Path
 
+from django.utils import timezone
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -10,7 +11,7 @@ from rest_framework.views import APIView
 from backend.accounts.models import RoleCode, User
 from backend.backup import archive, crypto, reader, restore
 from backend.backup.errors import BackupError, CorruptArchiveError, WrongKeyError
-from backend.backup.models import BackupArtifact, BackupJob, BackupTrigger
+from backend.backup.models import BackupArtifact, BackupJob, BackupTrigger, JobStatus
 from backend.core import dbswitch, runtime, store_settings
 from backend.core.models import Store
 from backend.core.version import SCHEMA_VERSION
@@ -72,12 +73,34 @@ def _resolve_destination(dest: str) -> tuple[Path, str]:
 
 
 def run_backup(user, destination: str, trigger: str, phrase_text: str | None = None) -> dict:
+    from backend.alerts import engine as alerts
+
     store = Store.objects.get()
-    key = _key_for_backup(store, phrase_text)
-    dest_dir, volume_id = _resolve_destination(destination)
-    art = archive.create_backup(
-        dest_dir, key, store=store, trigger=trigger, actor=user, volume_id=volume_id
-    )
+    try:
+        key = _key_for_backup(store, phrase_text)
+        dest_dir, volume_id = _resolve_destination(destination)
+    except BackupError as exc:
+        # فشل قبل بدء الكتابة (فلاشة غير متصلة، مفتاح غائب): سجل فشل صريح دون أي ملف
+        job = BackupJob.objects.create(
+            trigger=trigger,
+            destination_dir="local" if destination == "local" else destination,
+            destination_volume_id="" if destination == "local" else destination,
+            started_by=user,
+            status=JobStatus.FAILED,
+            error=str(exc)[:500],
+            finished_at=timezone.now(),
+        )
+        alerts.on_backup_job(job)
+        raise
+    try:
+        art = archive.create_backup(
+            dest_dir, key, store=store, trigger=trigger, actor=user, volume_id=volume_id
+        )
+    except BackupError:
+        # create_backup سجّل الفشل بنفسه في BackupJob
+        alerts.on_backup_job(BackupJob.objects.filter(started_by=user).first())
+        raise
+    alerts.on_backup_job(art.job)
     return _job_json(art.job)
 
 

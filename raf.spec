@@ -15,6 +15,7 @@ datas = [
     (str(ROOT / "frontend" / "dist"), "frontend/dist"),
     (str(ROOT / "backend" / "printing" / "fonts"), "backend/printing/fonts"),
     (str(ROOT / "backend" / "backup" / "bip39-english.txt"), "backend/backup"),
+    (str(ROOT / "backend" / "alerts" / "sounds"), "backend/alerts/sounds"),
 ]
 datas += collect_data_files("django", includes=["**/locale/ar/**", "**/locale/en/**"])
 datas += collect_data_files("rest_framework", includes=["**/locale/ar/**", "**/locale/en/**"])

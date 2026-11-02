@@ -6,6 +6,7 @@ from django.db import transaction
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from backend.alerts import engine as alerts
 from backend.cash.models import Shift, ShiftStatus
 from backend.catalog import reprice
 from backend.catalog.models import BulkRepriceJob, Category
@@ -32,7 +33,9 @@ class PurchasePostView(APIView):
     permission_classes = [P.perm("purchase.manage")]
 
     def post(self, request, pk):
+        mark = alerts.stock_mark()
         res = posting.post_purchase(request.user, pk, idempotency_key(request))
+        alerts.on_stock_moved_after(mark)
         p = Purchase.objects.select_related("supplier", "created_by").get(pk=pk)
         return Response(
             {"purchase": purchase_json(p), "result": res.result, "replayed": res.replayed}
@@ -70,7 +73,9 @@ class PurchaseReturnPostView(APIView):
     permission_classes = [P.perm("purchase.manage")]
 
     def post(self, request, pk):
+        mark = alerts.stock_mark()
         res = posting.post_purchase_return(request.user, pk, idempotency_key(request))
+        alerts.on_stock_moved_after(mark)
         return Response(
             {
                 "return": return_json(PurchaseReturn.objects.get(pk=pk)),
@@ -180,7 +185,9 @@ class AdjustmentPostView(APIView):
     permission_classes = [P.perm("inventory.count")]
 
     def post(self, request, pk):
+        mark = alerts.stock_mark()
         res = posting.post_adjustment(request.user, pk, idempotency_key(request))
+        alerts.on_stock_moved_after(mark)
         a = Adjustment.objects.select_related("product", "created_by").get(pk=pk)
         return Response(
             {"adjustment": adjustment_json(a), "result": res.result, "replayed": res.replayed}
@@ -191,9 +198,11 @@ class AdjustmentReverseView(APIView):
     permission_classes = [P.perm("inventory.count")]
 
     def post(self, request, pk):
+        mark = alerts.stock_mark()
         res = posting.reverse_adjustment(
             request.user, pk, str(request.data.get("reason", "")), idempotency_key(request)
         )
+        alerts.on_stock_moved_after(mark)
         return Response({"result": res.result, "replayed": res.replayed})
 
 
@@ -203,7 +212,9 @@ class CountPostView(APIView):
     def post(self, request, pk):
         from backend.inventory.models import InventoryCount
 
+        mark = alerts.stock_mark()
         res = posting.post_inventory_count(request.user, pk, idempotency_key(request))
+        alerts.on_stock_moved_after(mark)
         return Response(
             {
                 "count": count_json(InventoryCount.objects.get(pk=pk)),

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { Alert } from "../components/Alert";
 import { Button } from "../components/Button";
@@ -89,6 +89,7 @@ export function PurchasesScreen() {
             ]}
             rows={suppliers.map((s) => ({
               id: s.id,
+              onClick: () => navigate(`/suppliers/${s.id}`),
               cells: {
                 name: s.name,
                 phone: <span className="ltr">{s.phone}</span>,
@@ -194,6 +195,12 @@ export function PurchaseEditor() {
   const [serverTotal, setServerTotal] = useState<number | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [saved, setSaved] = useState<string>("");
+  const [reload, setReload] = useState(0);
+  const [confirming, setConfirming] = useState(false);
+  const [posting, setPosting] = useState(false);
+  const [returning, setReturning] = useState(false);
+  const postKey = useRef<string | null>(null);
 
   useEffect(() => {
     get<Supplier[]>("/api/suppliers/").then((s) => {
@@ -240,9 +247,49 @@ export function PurchaseEditor() {
             cost: String(l.unit_cost),
           })),
         );
+        setSaved(
+          snapshot(
+            {
+              supplier_id: p.supplier.id,
+              supplier_ref: p.supplier_ref,
+              invoice_date: p.invoice_date,
+              note: p.note,
+            },
+            p.lines.map((l) => ({
+              product_id: l.product_id,
+              unitId: l.product_unit_id ?? "",
+              qty: qty(l.qty_milli).replace(/,/g, ""),
+              cost: String(l.unit_cost),
+            })),
+          ),
+        );
       });
     }
-  }, [id, isNew]);
+  }, [id, isNew, reload]);
+
+  const dirty =
+    snapshot(
+      head,
+      lines.map((l) => ({ product_id: l.product.id, unitId: l.unitId, qty: l.qty, cost: l.cost })),
+    ) !== saved;
+
+  const postPurchase = async () => {
+    if (!postKey.current) postKey.current = crypto.randomUUID();
+    setPosting(true);
+    setError(null);
+    try {
+      await post(`/api/purchases/${id}/post/`, {}, postKey.current, 30000);
+      postKey.current = null;
+      setConfirming(false);
+      setNote(t("pur.posted.ok"));
+      setReload((n) => n + 1);
+    } catch (err) {
+      if (err instanceof HttpError && err.status !== null) postKey.current = null;
+      setError(err instanceof HttpError ? err.message : String(err));
+    } finally {
+      setPosting(false);
+    }
+  };
 
   const editable = status === "draft";
   const lineTotal = (l: EditLine) => {
@@ -276,6 +323,7 @@ export function PurchaseEditor() {
       setServerTotal(r.total);
       setNote(t("pur.saved"));
       if (isNew) navigate(`/purchases/${r.id}`, { replace: true });
+      else setReload((n) => n + 1);
     } catch (err) {
       setError(err instanceof HttpError ? err.message : String(err));
     }
@@ -440,12 +488,223 @@ export function PurchaseEditor() {
                 {t("pur.deleteDraft")}
               </Button>
             )}
-            <Button variant="primary" onClick={save} disabled={!lines.length || !head.supplier_id}>
+            <Button onClick={save} disabled={!lines.length || !head.supplier_id}>
               {t("pur.saveDraft")}
             </Button>
+            {!isNew && (
+              <Button
+                variant="primary"
+                onClick={() => setConfirming(true)}
+                disabled={dirty || !lines.length}
+                title={dirty ? t("pur.unsaved") : undefined}
+              >
+                {t("pur.post")}
+              </Button>
+            )}
           </div>
         )}
+        {editable && !isNew && dirty && <p className="hint">{t("pur.unsaved")}</p>}
       </section>
+      {status === "posted" && id && (
+        <PurchaseReturns purchaseId={id} lines={lines} open={returning} onOpen={setReturning} />
+      )}
+      {confirming && (
+        <Dialog
+          title={t("pur.post")}
+          onClose={() => setConfirming(false)}
+          busy={posting}
+          footer={
+            <>
+              <Button onClick={() => setConfirming(false)} disabled={posting}>
+                {t("common.cancel")}
+              </Button>
+              <Button variant="primary" onClick={postPurchase} disabled={posting}>
+                {t("common.confirm")}
+              </Button>
+            </>
+          }
+        >
+          <p>{t("pur.postConfirm")}</p>
+          <p>
+            {t("pur.total")}: <MoneyValue amount={serverTotal ?? shownTotal} big />
+          </p>
+          <InlineError message={error} />
+        </Dialog>
+      )}
     </AppShell>
+  );
+}
+
+function snapshot(
+  head: { supplier_id: string; supplier_ref: string; invoice_date: string; note: string },
+  lines: { product_id: string; unitId: string; qty: string; cost: string }[],
+): string {
+  return JSON.stringify([head.supplier_id, head.supplier_ref, head.invoice_date, head.note, lines]);
+}
+
+interface ReturnRow {
+  id: string;
+  number: string | null;
+  status: string;
+  reason: string;
+  total: number;
+  created_at: string;
+}
+
+function PurchaseReturns(props: {
+  purchaseId: string;
+  lines: EditLine[];
+  open: boolean;
+  onOpen: (v: boolean) => void;
+}) {
+  const [returns, setReturns] = useState<ReturnRow[]>([]);
+  const [lineIds, setLineIds] = useState<string[]>([]);
+  const [qtys, setQtys] = useState<Record<string, string>>({});
+  const [reason, setReason] = useState("");
+  const [pending, setPending] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  const load = useCallback(() => {
+    get<ReturnRow[]>(`/api/purchases/${props.purchaseId}/returns/`)
+      .then(setReturns)
+      .catch(() => setReturns([]));
+    get<{ lines: { id: string }[] }>(`/api/purchases/${props.purchaseId}/`)
+      .then((p) => setLineIds(p.lines.map((l) => l.id)))
+      .catch(() => setLineIds([]));
+  }, [props.purchaseId]);
+  useEffect(load, [load]);
+
+  const postReturn = async (returnId: string) => {
+    await post(`/api/purchase-returns/${returnId}/post/`, {}, `prt-${returnId}`, 30000);
+    setPending(null);
+    props.onOpen(false);
+    load();
+  };
+
+  const submit = async () => {
+    setError(null);
+    const lines = [];
+    for (let i = 0; i < props.lines.length; i++) {
+      const value = (qtys[i] ?? "").trim();
+      if (!value) continue;
+      const milli = parseQtyMilli(value);
+      if (milli === null || milli === 0) return setError(t("common.invalidAmount"));
+      lines.push({ purchase_line_id: lineIds[i], qty_milli: milli });
+    }
+    if (!lines.length || !reason.trim()) return setError(t("common.required"));
+    setBusy(true);
+    let created: string | null = null;
+    try {
+      created = (
+        await post<{ id: string }>("/api/purchase-returns/", {
+          purchase_id: props.purchaseId,
+          reason,
+          lines,
+        })
+      ).id;
+      await postReturn(created);
+      setQtys({});
+      setReason("");
+    } catch (err) {
+      if (created) setPending(created);
+      setError(err instanceof HttpError ? err.message : String(err));
+      load();
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <section className="card stack">
+      <div className="row">
+        <h2 className="card-title">{t("pur.returns")}</h2>
+        <Button onClick={() => props.onOpen(true)}>{t("pur.return")}</Button>
+      </div>
+      <DataTable
+        empty="—"
+        columns={[
+          { key: "at", label: t("stmt.date") },
+          { key: "reason", label: t("pur.returnReason") },
+          { key: "status", label: t("cust.status") },
+          { key: "total", label: t("pur.lineTotal"), align: "end" },
+        ]}
+        rows={returns.map((r) => ({
+          id: r.id,
+          cells: {
+            at: <span className="ltr">{dateOnly(r.created_at)}</span>,
+            reason: r.reason,
+            status: (
+              <StatusBadge tone={statusTone(r.status)}>
+                {r.number ? <span className="ltr">{r.number} </span> : null}
+                {t(`pur.${r.status}` as MessageKey)}
+              </StatusBadge>
+            ),
+            total: <MoneyValue amount={r.total} />,
+          },
+        }))}
+      />
+      {props.open && (
+        <Dialog
+          title={t("pur.return")}
+          onClose={() => props.onOpen(false)}
+          busy={busy}
+          wide
+          footer={
+            pending ? (
+              <>
+                <Button
+                  variant="danger"
+                  onClick={async () => {
+                    await del(`/api/purchase-returns/${pending}/`);
+                    setPending(null);
+                    load();
+                  }}
+                >
+                  {t("pur.returnDelete")}
+                </Button>
+                <Button
+                  variant="primary"
+                  onClick={async () => {
+                    try {
+                      await postReturn(pending);
+                    } catch (err) {
+                      setError(err instanceof HttpError ? err.message : String(err));
+                    }
+                  }}
+                >
+                  {t("pur.returnPostAgain")}
+                </Button>
+              </>
+            ) : (
+              <Button variant="primary" onClick={submit} disabled={busy}>
+                {t("pur.returnPost")}
+              </Button>
+            )
+          }
+        >
+          {pending && <Alert tone="warning" title={t("pur.returnDraftLeft")} />}
+          {props.lines.map((l, i) => (
+            <div key={l.key} className="row">
+              <span className="grow">
+                {l.product.name_ar} — <span className="ltr">{l.qty}</span>
+              </span>
+              <input
+                className="cell-input ltr"
+                aria-label={`${t("pur.returnQty")} ${l.product.name_ar}`}
+                value={qtys[i] ?? ""}
+                onChange={(e) => setQtys({ ...qtys, [i]: e.target.value })}
+              />
+            </div>
+          ))}
+          <Field
+            label={t("pur.returnReason")}
+            value={reason}
+            onChange={(e) => setReason(e.target.value)}
+          />
+          <InlineError message={error} />
+        </Dialog>
+      )}
+    </section>
   );
 }

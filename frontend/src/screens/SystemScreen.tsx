@@ -63,6 +63,7 @@ export function SystemScreen() {
           {note && <p>{note}</p>}
         </section>
       )}
+      <StorePolicy />
       <ScaleSettings />
       <HealthScreen />
     </AppShell>
@@ -127,6 +128,38 @@ function ScaleSettings() {
         )}
       </div>
       {note && <p>{note}</p>}
+    </section>
+  );
+}
+
+function StorePolicy() {
+  const { user, readOnly, refresh } = useSession();
+  const [allow, setAllow] = useState<boolean | null>(null);
+  useEffect(() => {
+    get<{ allow_negative_stock: boolean }>("/api/settings/store/")
+      .then((s) => setAllow(s.allow_negative_stock))
+      .catch(() => setAllow(null));
+  }, []);
+  if (allow === null) return null;
+  const edit = !readOnly && user?.role === "owner";
+  return (
+    <section className="card">
+      <h2 className="card-title">{t("store.title")}</h2>
+      <label className="check">
+        <input
+          type="checkbox"
+          checked={allow}
+          disabled={!edit}
+          onChange={async (e) => {
+            const r = await put<{ allow_negative_stock: boolean }>("/api/settings/store/", {
+              allow_negative_stock: e.target.checked,
+            });
+            setAllow(r.allow_negative_stock);
+            await refresh();
+          }}
+        />
+        {t("store.allowNegative")}
+      </label>
     </section>
   );
 }

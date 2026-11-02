@@ -71,6 +71,7 @@ export function PosScreen() {
   const [held, setHeld] = useState<Held[]>([]);
   const [dialog, setDialog] = useState<DialogState>(null);
   const [locked, setLocked] = useState<string | null>(null);
+  const [supervisorReason, setSupervisorReason] = useState<"credit" | "negative">("credit");
   const searchRef = useRef<HTMLInputElement>(null);
   const keyRef = useRef<string | null>(null);
 
@@ -212,6 +213,13 @@ export function PosScreen() {
         if (err instanceof HttpError && err.status !== null) {
           keyRef.current = null;
           if (err.code === "credit_limit_exceeded" && !supervisor) {
+            setSupervisorReason("credit");
+            setPhase({ kind: "idle" });
+            setDialog("supervisor");
+            return;
+          }
+          if (err.code === "insufficient_stock" && !supervisor && status?.allow_negative_stock) {
+            setSupervisorReason("negative");
             setPhase({ kind: "idle" });
             setDialog("supervisor");
             return;
@@ -671,6 +679,7 @@ export function PosScreen() {
       )}
       {dialog === "supervisor" && (
         <SupervisorApproval
+          reason={supervisorReason}
           onClose={() => setDialog(null)}
           onApprove={(s) => submit(s)}
           busy={busy}
@@ -743,6 +752,7 @@ function CustomerPicker(props: {
 }
 
 function SupervisorApproval(props: {
+  reason: "credit" | "negative";
   onClose: () => void;
   onApprove: (s: { username: string; pin: string }) => void;
   busy: boolean;
@@ -764,7 +774,7 @@ function SupervisorApproval(props: {
   }, []);
   return (
     <Dialog
-      title={t("pos.supervisorTitle")}
+      title={props.reason === "negative" ? t("pos.negativeTitle") : t("pos.supervisorTitle")}
       onClose={props.onClose}
       busy={props.busy}
       tone="warning"
@@ -783,7 +793,7 @@ function SupervisorApproval(props: {
         </>
       }
     >
-      <p>{t("pos.supervisorBody")}</p>
+      <p>{props.reason === "negative" ? t("pos.negativeBody") : t("pos.supervisorBody")}</p>
       <div className="field">
         <label htmlFor="sup-user">{t("pos.supervisorUser")}</label>
         <select id="sup-user" value={username} onChange={(e) => setUsername(e.target.value)}>

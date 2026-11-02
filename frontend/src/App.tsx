@@ -14,10 +14,12 @@ import { ProductDetailScreen } from "./screens/ProductDetailScreen";
 import { ProductsScreen } from "./screens/ProductsScreen";
 import { PurchaseEditor, PurchasesScreen } from "./screens/PurchasesScreen";
 import { ReaderOpenScreen } from "./screens/ReaderOpenScreen";
+import { RepriceScreen } from "./screens/RepriceScreen";
 import { RestoreWizard } from "./screens/RestoreWizard";
 import { SetupWizard } from "./screens/SetupWizard";
 import { ShiftScreen } from "./screens/ShiftScreen";
 import { StaffScreen } from "./screens/StaffScreen";
+import { SupplierScreen } from "./screens/SupplierScreen";
 import { StartScreen } from "./screens/StartScreen";
 import { StatementScreen } from "./screens/StatementScreen";
 import { SystemScreen } from "./screens/SystemScreen";
@@ -70,7 +72,9 @@ function AppRoutes() {
       <Route path="/staff" element={<StaffScreen />} />
       <Route path="/purchases" element={<PurchasesScreen />} />
       <Route path="/purchases/:id" element={<PurchaseEditor />} />
+      <Route path="/suppliers/:id" element={<SupplierScreen />} />
       <Route path="/inventory" element={<InventoryScreen />} />
+      <Route path="/reprice" element={<RepriceScreen />} />
       <Route path="/audit" element={<AuditScreen />} />
       {!readOnly && <Route path="/reader/open" element={<ReaderOpenScreen />} />}
       {!readOnly && <Route path="/restore" element={<RestoreWizard />} />}

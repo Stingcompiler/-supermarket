@@ -85,6 +85,7 @@ export function AppShell({
         { to: "/products", label: "nav.products" },
         { to: "/purchases", label: "nav.purchases", show: can(user, "purchase.manage") },
         { to: "/inventory", label: "nav.inventory", show: can(user, "inventory.count") },
+        { to: "/reprice", label: "nav.reprice", show: !readOnly && can(user, "catalog.reprice") },
       ],
     },
     {

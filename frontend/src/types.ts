@@ -24,6 +24,7 @@ export interface AppStatus {
   store_name: string;
   app_version: string;
   accepting_writes: boolean;
+  allow_negative_stock?: boolean;
 }
 
 export interface Product {

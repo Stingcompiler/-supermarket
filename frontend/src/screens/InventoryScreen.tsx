@@ -5,6 +5,7 @@ import { ProductSearch } from "../components/ProductSearch";
 import { AppShell } from "../components/Shell";
 import {
   DataTable,
+  Dialog,
   Field,
   InlineError,
   QuantityValue,
@@ -37,6 +38,7 @@ interface Count {
 
 interface Adjustment {
   id: string;
+  number: string | null;
   status: string;
   product: string;
   qty_milli: number;
@@ -63,6 +65,9 @@ export function InventoryScreen() {
   }>({ product: null, qty: "", reason: "damaged", note: "" });
   const [note, setNote] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [confirmCount, setConfirmCount] = useState(false);
+  const [reversing, setReversing] = useState<Adjustment | null>(null);
+  const [reverseReason, setReverseReason] = useState("");
 
   const load = useCallback(() => {
     return get<Count[]>("/api/inventory/counts/")
@@ -103,9 +108,9 @@ export function InventoryScreen() {
     load();
   }, [load]);
 
-  const run = async (fn: () => Promise<unknown>, ok?: string) => {
+  const run = async (fn: () => Promise<unknown>, ok?: string, keepNote = false) => {
     setError(null);
-    setNote(null);
+    if (!keepNote) setNote(null);
     try {
       await fn();
       if (ok) setNote(ok);
@@ -252,11 +257,48 @@ export function InventoryScreen() {
               >
                 {t("inv.cancel")}
               </Button>
-              <Button variant="primary" onClick={saveCounts}>
-                {t("inv.saveCounts")}
+              <Button onClick={saveCounts}>{t("inv.saveCounts")}</Button>
+              <Button variant="primary" onClick={() => setConfirmCount(true)}>
+                {t("inv.postCount")}
               </Button>
             </div>
           </>
+        )}
+        {confirmCount && open && (
+          <Dialog
+            title={t("inv.postCount")}
+            onClose={() => setConfirmCount(false)}
+            footer={
+              <>
+                <Button onClick={() => setConfirmCount(false)}>{t("common.cancel")}</Button>
+                <Button
+                  variant="primary"
+                  onClick={() =>
+                    run(
+                      async () => {
+                        const r = await post<{ result: { adjustments: unknown[] } }>(
+                          `/api/inventory/counts/${open.id}/post/`,
+                          {},
+                          `cnt-${open.id}`,
+                        );
+                        setConfirmCount(false);
+                        setNote(
+                          `${t("inv.countPosted")} — ${t("inv.adjustmentsCreated")}: ${r.result.adjustments.length}`,
+                        );
+                      },
+                      undefined,
+                      true,
+                    )
+                  }
+                >
+                  {t("common.confirm")}
+                </Button>
+              </>
+            }
+          >
+            <p>{t("inv.postCountConfirm")}</p>
+            <p className="hint">{t("inv.countHint")}</p>
+          </Dialog>
         )}
         {!open && (
           <DataTable
@@ -347,23 +389,85 @@ export function InventoryScreen() {
                 <>
                   {t(`reason.${a.reason}` as MessageKey)}
                   {a.note ? ` — ${a.note}` : ""}{" "}
-                  <StatusBadge tone="warning">{t("pur.draft")}</StatusBadge>
+                  <StatusBadge
+                    tone={
+                      a.status === "posted"
+                        ? "success"
+                        : a.status === "draft"
+                          ? "warning"
+                          : "neutral"
+                    }
+                  >
+                    {a.number ? <span className="ltr">{a.number} </span> : null}
+                    {t(`inv.status.${a.status}` as MessageKey)}
+                  </StatusBadge>
                 </>
               ),
               actions:
                 a.status === "draft" ? (
-                  <Button
-                    size="sm"
-                    variant="text"
-                    onClick={() => run(() => del(`/api/inventory/adjustments/${a.id}/`))}
-                  >
-                    {t("pur.remove")}
+                  <span className="row">
+                    <Button
+                      size="sm"
+                      variant="primary"
+                      onClick={() =>
+                        run(() =>
+                          post(`/api/inventory/adjustments/${a.id}/post/`, {}, `adj-${a.id}`),
+                        )
+                      }
+                    >
+                      {t("inv.post")}
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="text"
+                      onClick={() => run(() => del(`/api/inventory/adjustments/${a.id}/`))}
+                    >
+                      {t("pur.remove")}
+                    </Button>
+                  </span>
+                ) : a.status === "posted" ? (
+                  <Button size="sm" variant="danger" onClick={() => setReversing(a)}>
+                    {t("inv.reverse")}
                   </Button>
                 ) : null,
             },
           }))}
         />
       </section>
+      {reversing && (
+        <Dialog
+          title={`${t("inv.reverse")} ${reversing.number ?? ""}`}
+          onClose={() => setReversing(null)}
+          footer={
+            <Button
+              variant="danger"
+              disabled={!reverseReason.trim()}
+              onClick={() =>
+                run(async () => {
+                  await post(
+                    `/api/inventory/adjustments/${reversing.id}/reverse/`,
+                    { reason: reverseReason },
+                    `adjr-${reversing.id}`,
+                  );
+                  setReversing(null);
+                  setReverseReason("");
+                })
+              }
+            >
+              {t("inv.reverse")}
+            </Button>
+          }
+        >
+          <p>
+            {reversing.product} — <QuantityValue milli={reversing.qty_milli} />
+          </p>
+          <Field
+            label={t("inv.reverseReason")}
+            value={reverseReason}
+            onChange={(e) => setReverseReason(e.target.value)}
+          />
+        </Dialog>
+      )}
     </AppShell>
   );
 }

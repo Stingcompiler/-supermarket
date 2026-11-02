@@ -7,7 +7,7 @@ import { DataTable, Field, InlineError, StatusBadge } from "../components/ui";
 import { bytes, dateTime } from "../format";
 import { get, HttpError, post, put } from "../http";
 import { t, type MessageKey } from "../i18n";
-import { canSell, isSupervisor, useSession } from "../session";
+import { can, isSupervisor, useSession } from "../session";
 import type { BackupJob } from "../types";
 
 interface Status {
@@ -90,7 +90,7 @@ export function BackupCenter() {
         </StatusBadge>
       </p>
       <div className="backup-actions">
-        {!readOnly && canSell(user) && (
+        {!readOnly && can(user, "backup.create") && (
           <section className="card backup-card">
             <h2 className="card-title">{t("backup.create")}</h2>
             <p className="hint">{t("backup.createHint")}</p>

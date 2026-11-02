@@ -15,7 +15,7 @@ import {
 import { dateOnly, dateTime, money, parseAmount } from "../format";
 import { get, HttpError, newKey, post } from "../http";
 import { t, type MessageKey } from "../i18n";
-import { canSell, isSupervisor, useSession } from "../session";
+import { can, canSell, isSupervisor, useSession } from "../session";
 import type { Customer } from "../types";
 
 interface Row {
@@ -163,7 +163,7 @@ export function StatementScreen() {
               <span className="ltr">{p.sale_number}</span>
               <MoneyValue amount={p.amount} />
               <span className="ltr">{p.reference}</span>
-              {!readOnly && isSupervisor(user) && (
+              {!readOnly && can(user, "bank.confirm") && (
                 <span className="row">
                   <Button size="sm" variant="primary" onClick={() => decide(p.id, "confirmed")}>
                     {t("pay.confirmTransfer")}

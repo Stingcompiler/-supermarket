@@ -15,7 +15,7 @@ import {
 import { parseAmount } from "../format";
 import { get, HttpError, post } from "../http";
 import { t } from "../i18n";
-import { canSell, isSupervisor, useSession } from "../session";
+import { can, useSession } from "../session";
 import type { Customer } from "../types";
 
 type Filter = "all" | "debt" | "overdue";
@@ -110,7 +110,7 @@ export function CustomerForm({
           onChange={(e) => setF({ ...f, area: e.target.value })}
         />
       </div>
-      {isSupervisor(user) && (
+      {can(user, "customer.credit") && (
         <>
           <label className="check">
             <input
@@ -180,7 +180,7 @@ export function CustomersScreen() {
     <AppShell
       title={t("cust.title")}
       actions={
-        !readOnly && canSell(user) ? (
+        !readOnly && can(user, "customer.create") ? (
           <Button onClick={() => setAdding(true)}>{t("cust.add")}</Button>
         ) : undefined
       }

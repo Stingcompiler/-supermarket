@@ -85,6 +85,7 @@ export function AppShell({
       items: [
         { to: "/shift", label: "nav.shift" },
         { to: "/backup", label: "nav.backup" },
+        { to: "/staff", label: "nav.staff", show: isSupervisor(user) },
         { to: "/system", label: "nav.system", show: isSupervisor(user) },
       ],
     },

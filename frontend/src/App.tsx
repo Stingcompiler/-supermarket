@@ -12,6 +12,7 @@ import { ReaderOpenScreen } from "./screens/ReaderOpenScreen";
 import { RestoreWizard } from "./screens/RestoreWizard";
 import { SetupWizard } from "./screens/SetupWizard";
 import { ShiftScreen } from "./screens/ShiftScreen";
+import { StaffScreen } from "./screens/StaffScreen";
 import { StartScreen } from "./screens/StartScreen";
 import { StatementScreen } from "./screens/StatementScreen";
 import { SystemScreen } from "./screens/SystemScreen";
@@ -59,6 +60,7 @@ function AppRoutes() {
       <Route path="/shift" element={<ShiftScreen />} />
       <Route path="/backup" element={<BackupCenter />} />
       <Route path="/system" element={<SystemScreen />} />
+      <Route path="/staff" element={<StaffScreen />} />
       {!readOnly && <Route path="/reader/open" element={<ReaderOpenScreen />} />}
       {!readOnly && <Route path="/restore" element={<RestoreWizard />} />}
       <Route path="*" element={<Navigate to={home} replace />} />

@@ -6,6 +6,8 @@ export interface User {
   role_label: string;
   language: string;
   has_pin: boolean;
+  perms: string[];
+  is_active: boolean;
 }
 
 export interface AppStatus {

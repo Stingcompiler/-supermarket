@@ -74,3 +74,8 @@ export function isSupervisor(u: User | null): boolean {
 export function canSell(u: User | null): boolean {
   return u?.role === "owner" || u?.role === "manager" || u?.role === "cashier";
 }
+
+/** صلاحية من مصفوفة الخادم (للإخفاء فقط؛ الفرض في الخادم). */
+export function can(u: User | null, code: string): boolean {
+  return !!u && (u.role === "owner" || (u.perms ?? []).includes(code));
+}

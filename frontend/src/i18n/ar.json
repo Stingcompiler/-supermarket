@@ -977,5 +977,15 @@
   "rep.pickProduct": "ابحث عن صنف لإضافته",
   "rep.noneChosen": "لم يُختر صنف بعد",
   "rep.removeProduct": "إزالة",
-  "rep.productsCount": "أصناف"
+  "rep.productsCount": "أصناف",
+  "alerts.viewAll": "عرض كل التنبيهات",
+  "reports.how": "كيف يُحسب",
+  "reports.inPeriod": "خلال الفترة",
+  "reports.asOfNow": "حتى الآن",
+  "identity.cropSave": "قص ورفع",
+  "identity.cropZoom": "تكبير",
+  "identity.cropX": "إزاحة أفقية",
+  "identity.cropY": "إزاحة رأسية",
+  "identity.sourceTooBig": "الصورة أكبر من 15 ميجابايت",
+  "sounds.restoreDefault": "استعادة الافتراضي"
 }

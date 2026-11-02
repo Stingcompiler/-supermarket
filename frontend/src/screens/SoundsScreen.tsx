@@ -7,7 +7,7 @@ import { bytes } from "../format";
 import { get, HttpError, post, put } from "../http";
 import { t, type MessageKey } from "../i18n";
 import { can, useSession } from "../session";
-import { LEVEL_TONE } from "./AlertsScreen";
+import { LEVEL_TONE } from "../alertText";
 
 interface Asset {
   id: string;
@@ -111,6 +111,15 @@ export function SoundsScreen() {
                       </select>
                     ) : (
                       l.name
+                    )}
+                    {editable && l.sound_id && (
+                      <Button
+                        size="sm"
+                        variant="text"
+                        onClick={() => update(l.level, { sound_id: null })}
+                      >
+                        {t("sounds.restoreDefault")}
+                      </Button>
                     )}
                     {l.fell_back && <p className="hint">{t("sounds.fellBack")}</p>}
                   </td>

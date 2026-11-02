@@ -2,7 +2,14 @@ import { useCallback, useEffect, useState } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import { Button } from "../components/Button";
 import { AppShell } from "../components/Shell";
-import { DataTable, EmptyState, InlineError, MoneyValue, QuantityValue } from "../components/ui";
+import {
+  DataTable,
+  EmptyState,
+  InlineError,
+  MetricCard,
+  MoneyValue,
+  QuantityValue,
+} from "../components/ui";
 import { dateTime, money } from "../format";
 import { get, HttpError } from "../http";
 import { t } from "../i18n";
@@ -98,6 +105,16 @@ export function ReportsScreen() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [from, to],
   );
+
+  // ملخص: أول أربعة إجماليات مالية (الرصيد «حتى الآن»، الحركة «خلال الفترة» — القسم 11.2)
+  // أكثر من أربعة: أول ثلاثة والأخير (عادة الصافي أو الإجمالي)
+  const moneyTotals = result
+    ? result.columns.filter((c) => c.kind === "money" && c.key in result.totals)
+    : [];
+  const summary =
+    moneyTotals.length > 4
+      ? [...moneyTotals.slice(0, 3), moneyTotals[moneyTotals.length - 1]]
+      : moneyTotals;
 
   const groups = Object.entries(list?.groups ?? {})
     .map(([key, label]) => ({
@@ -198,6 +215,18 @@ export function ReportsScreen() {
                 · {t("reports.generated")}{" "}
                 <span className="ltr">{dateTime(result.generated_at)}</span>
               </p>
+              {summary.length > 0 && result.rows.length > 0 && (
+                <div className="metrics">
+                  {summary.map((c) => (
+                    <MetricCard
+                      key={c.key}
+                      label={c.label}
+                      value={<MoneyValue amount={result.totals[c.key]} big />}
+                      note={result.period ? t("reports.inPeriod") : t("reports.asOfNow")}
+                    />
+                  ))}
+                </div>
+              )}
               <DataTable
                 empty={t("reports.empty")}
                 columns={result.columns.map((c) => ({
@@ -240,11 +269,14 @@ export function ReportsScreen() {
                 ]}
               />
               {result.notes.length > 0 && (
-                <ul className="hint">
-                  {result.notes.map((n) => (
-                    <li key={n}>{n}</li>
-                  ))}
-                </ul>
+                <details className="report-how" open>
+                  <summary>{t("reports.how")}</summary>
+                  <ul className="hint">
+                    {result.notes.map((n) => (
+                      <li key={n}>{n}</li>
+                    ))}
+                  </ul>
+                </details>
               )}
             </section>
           )}

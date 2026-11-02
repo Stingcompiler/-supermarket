@@ -1503,6 +1503,10 @@ input.search {
 .print-only {
   display: none;
 }
+@page {
+  size: A4;
+  margin: 12mm;
+}
 @media print {
   .no-print,
   .sidebar,
@@ -1859,4 +1863,78 @@ textarea:focus-visible {
 .poster-glow,
 .poster-word {
   pointer-events: none;
+}
+
+/* قائمة الجرس المنسدلة */
+.alerts-menu {
+  position: relative;
+}
+.alerts-pop {
+  position: absolute;
+  inset-block-start: calc(100% + var(--space-2));
+  inset-inline-end: 0;
+  inline-size: min(380px, calc(100vw - 2 * var(--space-4)));
+  background: var(--surface);
+  color: var(--text-primary);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  box-shadow: 0 16px 40px rgba(15, 23, 42, 0.2);
+  padding: var(--space-2);
+  z-index: 50;
+  display: grid;
+  gap: var(--space-2);
+}
+.alerts-pop-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: var(--space-1);
+  max-block-size: 360px;
+  overflow: auto;
+}
+.alerts-pop-list button {
+  inline-size: 100%;
+  text-align: start;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-2);
+  align-items: center;
+  background: none;
+  border: none;
+  border-radius: var(--radius-control);
+  padding: var(--space-2);
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.alerts-pop-list button:hover,
+.alerts-pop-list button:focus-visible {
+  background: var(--surface-subtle);
+}
+.alerts-pop-list li[data-read="true"] {
+  opacity: 0.75;
+}
+.alerts-pop-detail {
+  flex-basis: 100%;
+}
+.alerts-pop-foot {
+  justify-content: space-between;
+  border-block-start: 1px solid var(--border-row);
+  padding-block-start: var(--space-2);
+}
+
+.report-how summary {
+  cursor: pointer;
+  color: var(--primary-ink);
+  font-weight: 600;
+  font-size: var(--fs-small);
+}
+
+.crop-canvas {
+  inline-size: 100%;
+  block-size: auto;
+  border-radius: var(--radius-card);
+  border: 1px solid var(--border);
+  background: var(--surface-subtle);
 }

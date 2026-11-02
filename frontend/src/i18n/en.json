@@ -977,5 +977,15 @@
   "rep.pickProduct": "Search for a product to add",
   "rep.noneChosen": "No product chosen yet",
   "rep.removeProduct": "Remove",
-  "rep.productsCount": "products"
+  "rep.productsCount": "products",
+  "alerts.viewAll": "View all alerts",
+  "reports.how": "How it is calculated",
+  "reports.inPeriod": "During the period",
+  "reports.asOfNow": "As of now",
+  "identity.cropSave": "Crop and upload",
+  "identity.cropZoom": "Zoom",
+  "identity.cropX": "Horizontal position",
+  "identity.cropY": "Vertical position",
+  "identity.sourceTooBig": "The image is larger than 15 MB",
+  "sounds.restoreDefault": "Restore default"
 }

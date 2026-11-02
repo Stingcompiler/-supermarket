@@ -3,6 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { Alert } from "../../components/Alert";
 import { Button } from "../../components/Button";
 import { Footer } from "../../components/Footer";
+import { BlockingBanner } from "../../components/Shell";
 import { ProgressStage } from "../../components/kit";
 import {
   BigAmountInput,
@@ -330,6 +331,8 @@ export function PosScreen() {
 
   return (
     <div className="pos">
+      {/* القاعدة 12: المانع (امتلاء القرص) يصل للكاشير؛ المتابعة لا تقاطع البيع */}
+      <BlockingBanner />
       <header className="pos-head">
         <div className="brand">
           <span className="brand-mark">ر</span>

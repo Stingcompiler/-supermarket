@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { Link, NavLink, useNavigate } from "react-router-dom";
 import { useAlerts } from "../alerts";
+import { AlertsMenu } from "./AlertsMenu";
 import { dateTime } from "../format";
 import { get, post } from "../http";
 import { t, type MessageKey } from "../i18n";
@@ -142,14 +143,7 @@ export function AppShell({
         <h1 className="topbar-title">{title}</h1>
         <div className="topbar-actions">
           {actions}
-          <Button
-            variant="text"
-            aria-label={`${t("nav.alerts")} ${alerts.unread}`}
-            onClick={() => navigate("/alerts")}
-          >
-            {t("nav.alerts")}
-            {alerts.unread > 0 && <span className="sidebar-badge ltr">{alerts.unread}</span>}
-          </Button>
+          <AlertsMenu />
           {!readOnly && user?.role !== "reports" && user?.role !== "stock" && (
             <Button variant="primary" onClick={() => navigate("/pos")}>
               {t("nav.pos")}

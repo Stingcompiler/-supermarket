@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { Button } from "../components/Button";
+import { ImageCropper } from "../components/ImageCropper";
 import { AppShell } from "../components/Shell";
 import { Field, FilterPills, InlineError } from "../components/ui";
 import { del, get, HttpError, post, put } from "../http";
@@ -7,16 +8,7 @@ import { t } from "../i18n";
 import { IdentityCard, type Identity } from "../identity";
 import { can, useSession } from "../session";
 
-const MAX_IMAGE = 2 * 1024 * 1024;
-
-function toBase64(buf: ArrayBuffer): string {
-  let bin = "";
-  const view = new Uint8Array(buf);
-  for (let i = 0; i < view.length; i += 0x8000) {
-    bin += String.fromCharCode(...view.subarray(i, i + 0x8000));
-  }
-  return btoa(bin);
-}
+const MAX_SOURCE = 15 * 1024 * 1024;
 
 /** تخصيص هوية المتجر بمعاينة حية (وثيقة التصميم 11). التوقيع خارج مساحة التخصيص. */
 export function IdentityScreen() {
@@ -27,6 +19,8 @@ export function IdentityScreen() {
   const [version, setVersion] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
+  // الصورة تُقص في المتصفح قبل الرفع (الشعار مربع، الخلفية 3:1)، فالأصل قد يكون أكبر من حد الخادم
+  const [cropping, setCropping] = useState<{ kind: "logo" | "image"; file: File } | null>(null);
 
   useEffect(() => {
     get<Identity>("/api/settings/identity/")
@@ -70,14 +64,17 @@ export function IdentityScreen() {
     }
   };
 
-  const upload = async (kind: "logo" | "image", file: File | undefined) => {
+  const upload = (kind: "logo" | "image", file: File | undefined) => {
     setError(null);
     if (!file) return;
-    if (file.size > MAX_IMAGE) return setError(t("identity.tooBig"));
+    if (file.size > MAX_SOURCE) return setError(t("identity.sourceTooBig"));
+    setCropping({ kind, file });
+  };
+
+  const sendCropped = async (kind: "logo" | "image", base64: string) => {
+    setCropping(null);
     try {
-      const d = await post<Identity>(`/api/identity/${kind}/`, {
-        data_base64: toBase64(await file.arrayBuffer()),
-      });
+      const d = await post<Identity>(`/api/identity/${kind}/`, { data_base64: base64 });
       setSaved(d);
       setDraft({ ...draft, logo_url: d.logo_url, image_url: d.image_url });
       setVersion((v) => v + 1);
@@ -219,6 +216,17 @@ export function IdentityScreen() {
           <p className="hint">{t("identity.signatureNote")}</p>
         </aside>
       </div>
+      {cropping && (
+        <ImageCropper
+          file={cropping.file}
+          aspect={cropping.kind === "logo" ? 1 : 3}
+          outWidth={cropping.kind === "logo" ? 256 : 1200}
+          mime={cropping.kind === "logo" ? "image/png" : "image/jpeg"}
+          title={cropping.kind === "logo" ? t("identity.logo") : t("identity.image")}
+          onCancel={() => setCropping(null)}
+          onDone={(b64) => void sendCropped(cropping.kind, b64)}
+        />
+      )}
     </AppShell>
   );
 }

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Alert } from "../components/Alert";
 import { Button } from "../components/Button";
+import { ProductSearch } from "../components/ProductSearch";
 import { AppShell } from "../components/Shell";
 import {
   DataTable,
@@ -14,6 +15,7 @@ import {
 import { dateTime } from "../format";
 import { get, HttpError, post } from "../http";
 import { t } from "../i18n";
+import type { Product } from "../types";
 
 interface Change {
   product_id: string;
@@ -28,7 +30,7 @@ interface Job {
   id: string;
   status: "applied" | "reversed";
   scope_label: string;
-  scope: { all?: boolean; category_id?: string };
+  scope: { all?: boolean; category_id?: string; product_ids?: string[] };
   mode: "percent" | "amount";
   value: number;
   rounding: number;
@@ -54,6 +56,8 @@ function percentToPermille(text: string): number | null {
 export function RepriceScreen() {
   const [categories, setCategories] = useState<{ id: string; name_ar: string }[]>([]);
   const [scope, setScope] = useState("all");
+  // «مجموعة» في المواصفة: أصناف يختارها المستخدم (scope.product_ids في الخادم)
+  const [picked, setPicked] = useState<Product[]>([]);
   const [mode, setMode] = useState<"percent" | "amount">("percent");
   const [value, setValue] = useState("");
   const [rounding, setRounding] = useState(0);
@@ -84,8 +88,13 @@ export function RepriceScreen() {
           ? Number(value.trim())
           : null;
     if (numeric === null || numeric === 0) return null;
+    if (scope === "products" && picked.length === 0) return null;
     return {
-      ...(scope === "all" ? { all: true } : { category_id: scope }),
+      ...(scope === "all"
+        ? { all: true }
+        : scope === "products"
+          ? { product_ids: picked.map((x) => x.id) }
+          : { category_id: scope }),
       mode,
       value: numeric,
       rounding,
@@ -160,6 +169,7 @@ export function RepriceScreen() {
             }}
           >
             <option value="all">{t("rep.all")}</option>
+            <option value="products">{t("rep.pickedProducts")}</option>
             {categories.map((c) => (
               <option key={c.id} value={c.id}>
                 {t("rep.category")}: {c.name_ar}
@@ -205,6 +215,34 @@ export function RepriceScreen() {
         <Field label={t("rep.note")} value={note} onChange={(e) => setNote(e.target.value)} />
         <p className="hint">{t("rep.previewHint")}</p>
         <InlineError message={error} />
+        {scope === "products" && (
+          <div className="stack">
+            <ProductSearch
+              placeholder={t("rep.pickProduct")}
+              onPick={(prod) => {
+                setPicked((cur) => (cur.some((x) => x.id === prod.id) ? cur : [...cur, prod]));
+                setPreview(null);
+              }}
+            />
+            <div className="kit-grid">
+              {picked.length === 0 && <span className="hint">{t("rep.noneChosen")}</span>}
+              {picked.map((prod) => (
+                <Button
+                  key={prod.id}
+                  size="sm"
+                  variant="secondary"
+                  aria-label={`${t("rep.removeProduct")} ${prod.name_ar}`}
+                  onClick={() => {
+                    setPicked((cur) => cur.filter((x) => x.id !== prod.id));
+                    setPreview(null);
+                  }}
+                >
+                  {prod.name_ar} ×
+                </Button>
+              ))}
+            </div>
+          </div>
+        )}
         <div className="row-end">
           <Button onClick={doPreview} disabled={busy || !value.trim()}>
             {t("rep.preview")}
@@ -263,7 +301,11 @@ export function RepriceScreen() {
                   {j.note ? ` — ${j.note}` : ""}
                 </>
               ),
-              scope: j.scope.all ? t("rep.all") : j.scope_label,
+              scope: j.scope.all
+                ? t("rep.all")
+                : j.scope.product_ids
+                  ? `${j.scope_label} ${t("rep.productsCount")}`
+                  : j.scope_label,
               status: (
                 <StatusBadge tone={j.status === "applied" ? "success" : "neutral"}>
                   {j.status === "applied" ? t("rep.applied") : t("rep.reversed")} —{" "}

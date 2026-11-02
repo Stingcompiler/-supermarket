@@ -967,5 +967,15 @@
   "pay.receivedBy": "Received by",
   "pay.confirmEffect": "After confirming, this amount is cleared from the customer's debt and counts as a confirmed collection.",
   "pay.rejectEffect": "After rejecting, the amount stays owed by the customer, and the rejection is recorded under your name.",
-  "stmt.openingNoDue": "Due date not set (aging starts from the start date)"
+  "stmt.openingNoDue": "Due date not set (aging starts from the start date)",
+  "inv.reviewCount": "Review and post",
+  "inv.reviewCounted": "Counted",
+  "inv.reviewDiffs": "Products with a difference",
+  "inv.reviewUncounted": "Products not counted — their stock will not change",
+  "inv.reviewNoDiffs": "No differences: the count matches the records.",
+  "rep.pickedProducts": "Chosen products",
+  "rep.pickProduct": "Search for a product to add",
+  "rep.noneChosen": "No product chosen yet",
+  "rep.removeProduct": "Remove",
+  "rep.productsCount": "products"
 }

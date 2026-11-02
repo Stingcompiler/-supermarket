@@ -36,6 +36,62 @@ interface Count {
   lines: CountLine[] | null;
 }
 
+/** مراجعة الجرد قبل الاعتماد (وثيقة التصميم 9، الصف 9): المعدود، الفروق بأسبابها، وما لم يُعد. */
+export function CountReview({ lines }: { lines: CountLine[] }) {
+  const counted = lines.filter((l) => l.counted_qty_milli !== null);
+  const diffs = counted.filter((l) => (l.diff_milli ?? 0) !== 0);
+  const uncounted = lines.length - counted.length;
+  return (
+    <div className="stack">
+      <dl className="facts">
+        <dt>{t("inv.reviewCounted")}</dt>
+        <dd className="ltr">
+          {counted.length} / {lines.length}
+        </dd>
+        <dt>{t("inv.reviewDiffs")}</dt>
+        <dd className="ltr">{diffs.length}</dd>
+      </dl>
+      {uncounted > 0 && (
+        <Alert tone="warning" title={`${t("inv.reviewUncounted")} (${uncounted})`} />
+      )}
+      {diffs.length > 0 ? (
+        <div className="table-wrap">
+          <table className="table">
+            <thead>
+              <tr>
+                <th>{t("pur.product")}</th>
+                <th data-align="end">{t("inv.system")}</th>
+                <th data-align="end">{t("inv.counted")}</th>
+                <th data-align="end">{t("inv.diff")}</th>
+                <th>{t("inv.reason")}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {diffs.map((l) => (
+                <tr key={l.id} data-tone={(l.diff_milli ?? 0) < 0 ? "danger" : "warning"}>
+                  <td>{l.product}</td>
+                  <td data-align="end">
+                    <QuantityValue milli={l.system_qty_milli} unit={l.unit} />
+                  </td>
+                  <td data-align="end">
+                    <QuantityValue milli={l.counted_qty_milli ?? 0} />
+                  </td>
+                  <td data-align="end">
+                    <QuantityValue milli={l.diff_milli ?? 0} />
+                  </td>
+                  <td>{t(`reason.${l.reason}` as MessageKey)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      ) : (
+        <p className="hint">{t("inv.reviewNoDiffs")}</p>
+      )}
+    </div>
+  );
+}
+
 interface Adjustment {
   id: string;
   number: string | null;
@@ -115,12 +171,15 @@ export function InventoryScreen() {
       await fn();
       if (ok) setNote(ok);
       await load();
+      return true;
     } catch (err) {
       setError(err instanceof HttpError ? err.message : String(err));
+      return false;
     }
   };
 
-  const saveCounts = () => {
+  /** يحفظ المعدود؛ ومع `thenReview` يفتح مراجعة الفروق على ما حُفظ فعلاً في الخادم. */
+  const saveCounts = async (thenReview = false) => {
     if (!open?.lines) return;
     const lines: { id: string; counted_qty_milli: number | null; reason: string }[] = [];
     for (const l of open.lines) {
@@ -131,7 +190,11 @@ export function InventoryScreen() {
         return setError(`${l.product}: ${t("common.invalidAmount")}`);
       lines.push({ id: l.id, counted_qty_milli: value, reason: e.reason });
     }
-    run(() => put(`/api/inventory/counts/${open.id}/`, { lines }), t("system.saved"));
+    const ok = await run(
+      () => put(`/api/inventory/counts/${open.id}/`, { lines }),
+      thenReview ? undefined : t("system.saved"),
+    );
+    if (ok && thenReview) setConfirmCount(true);
   };
 
   const addAdjustment = () => {
@@ -257,9 +320,9 @@ export function InventoryScreen() {
               >
                 {t("inv.cancel")}
               </Button>
-              <Button onClick={saveCounts}>{t("inv.saveCounts")}</Button>
-              <Button variant="primary" onClick={() => setConfirmCount(true)}>
-                {t("inv.postCount")}
+              <Button onClick={() => void saveCounts()}>{t("inv.saveCounts")}</Button>
+              <Button variant="primary" onClick={() => void saveCounts(true)}>
+                {t("inv.reviewCount")}
               </Button>
             </div>
           </>
@@ -296,8 +359,8 @@ export function InventoryScreen() {
               </>
             }
           >
+            <CountReview lines={open.lines ?? []} />
             <p>{t("inv.postCountConfirm")}</p>
-            <p className="hint">{t("inv.countHint")}</p>
           </Dialog>
         )}
         {!open && (

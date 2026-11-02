@@ -967,5 +967,15 @@
   "pay.receivedBy": "المستلم",
   "pay.confirmEffect": "بعد التأكيد يُطفأ هذا المبلغ من دين العميل ويُعد تحصيلاً مؤكداً.",
   "pay.rejectEffect": "بعد الرفض يبقى المبلغ ديناً على العميل، ويُسجَّل الرفض باسمك.",
-  "stmt.openingNoDue": "تاريخ الاستحقاق غير محدد (تبدأ الأعمار من تاريخ البدء)"
+  "stmt.openingNoDue": "تاريخ الاستحقاق غير محدد (تبدأ الأعمار من تاريخ البدء)",
+  "inv.reviewCount": "مراجعة واعتماد",
+  "inv.reviewCounted": "المعدود",
+  "inv.reviewDiffs": "أصناف بفرق",
+  "inv.reviewUncounted": "أصناف لم تُعد — لن تتغير أرصدتها",
+  "inv.reviewNoDiffs": "لا فروق: المعدود يطابق المسجَّل.",
+  "rep.pickedProducts": "أصناف مختارة",
+  "rep.pickProduct": "ابحث عن صنف لإضافته",
+  "rep.noneChosen": "لم يُختر صنف بعد",
+  "rep.removeProduct": "إزالة",
+  "rep.productsCount": "أصناف"
 }

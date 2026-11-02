@@ -10,17 +10,27 @@ from __future__ import annotations
 import datetime as dt
 from dataclasses import dataclass, field
 
+from django.db.models import Sum
 from django.utils import timezone
 
 from backend.accounts.models import RoleCode, User
+from backend.accounts.permissions import has_perm
 from backend.cash.models import CashKind, CashMovement, Shift, ShiftClose, ShiftStatus
 from backend.catalog.models import Product, ProductUnit
 from backend.core import runtime
-from backend.core.models import DocumentStatus
+from backend.core.models import DocumentStatus, Store
 from backend.core.money import MILLI, check_amount, check_milli, line_total
 from backend.inventory import costing
-from backend.inventory.models import MovementKind, StockBalance, StockMovement
-from backend.ledger import allocation
+from backend.inventory.models import (
+    Adjustment,
+    AdjustmentReason,
+    InventoryCount,
+    InventoryCountLine,
+    MovementKind,
+    StockBalance,
+    StockMovement,
+)
+from backend.ledger import allocation, payables
 from backend.ledger.models import (
     CustomerCredit,
     CustomerReceipt,
@@ -31,7 +41,8 @@ from backend.ledger.models import (
     ReceivableEntry,
 )
 from backend.ledger.position import compute_position
-from backend.parties.models import Customer
+from backend.parties.models import Customer, Supplier
+from backend.purchases.models import Purchase, PurchaseReturn, PurchaseReturnLine, SupplierPayment
 from backend.sales.models import BankStatus, PaymentMethod, Sale, SaleLine, SalePayment
 
 from ._tx import PostResult, audit, next_number, next_sequence, run_idempotent
@@ -43,11 +54,6 @@ from .exceptions import (
     PermissionDeniedError,
     ShiftError,
 )
-
-SALE_ROLES = {RoleCode.OWNER, RoleCode.MANAGER, RoleCode.CASHIER}
-SUPERVISOR_ROLES = {RoleCode.OWNER, RoleCode.MANAGER}
-STOCK_ROLES = {RoleCode.OWNER, RoleCode.MANAGER, RoleCode.STOCK}
-
 
 # ---------- مدخلات ----------
 
@@ -100,9 +106,14 @@ class PostedSale:
 # ---------- أدوات داخلية ----------
 
 
-def _require_role(actor: User, roles: set, action: str) -> None:
-    if not actor.is_active or actor.role_id not in roles:
-        raise PermissionDeniedError(f"الدور {actor.role_id} لا يملك صلاحية: {action}")
+def _require_perm(actor: User, code: str, action: str) -> None:
+    """صلاحية من المصفوفة (المالك دائماً، ثم تفويض المستخدم، ثم الدور)."""
+    if not has_perm(actor, code):
+        raise PermissionDeniedError(f"لا صلاحية: {action}", permission=code)
+
+
+def _approver_ok(approver: User | None, code: str) -> bool:
+    return approver is not None and approver.is_active and has_perm(approver, code)
 
 
 def _now(now: dt.datetime | None) -> dt.datetime:
@@ -187,7 +198,7 @@ def _new_receipt(
 
 
 def open_shift(actor: User, opening_cash: int, idempotency_key: str, now=None) -> PostResult:
-    _require_role(actor, SALE_ROLES, "فتح وردية")
+    _require_perm(actor, "shift.own", "فتح وردية")
     check_amount(opening_cash, name="opening_cash")
     now = _now(now)
 
@@ -212,7 +223,7 @@ def open_shift(actor: User, opening_cash: int, idempotency_key: str, now=None) -
 def close_shift(
     actor: User, shift_id, counted_cash: int, idempotency_key: str, reason: str = "", now=None
 ) -> PostResult:
-    _require_role(actor, SALE_ROLES, "إغلاق وردية")
+    _require_perm(actor, "shift.own", "إغلاق وردية")
     check_amount(counted_cash, name="counted_cash")
     now = _now(now)
     payload = {"shift_id": str(shift_id), "counted_cash": counted_cash, "reason": reason}
@@ -283,7 +294,7 @@ def close_shift(
 def post_opening_stock(
     actor: User, product_id, qty_milli: int, cost_milli: int, idempotency_key: str, now=None
 ) -> PostResult:
-    _require_role(actor, STOCK_ROLES, "رصيد مخزون افتتاحي")
+    _require_perm(actor, "inventory.count", "رصيد مخزون افتتاحي")
     check_milli(qty_milli)
     check_milli(cost_milli, name="cost_milli")
     payload = {"product_id": str(product_id), "qty_milli": qty_milli, "cost_milli": cost_milli}
@@ -375,14 +386,14 @@ def _check_credit(customer: Customer, new_debt: int, approver: User | None) -> d
     if not customer.credit_allowed or customer.credit_suspended:
         raise CreditLimitExceeded("الآجل غير مفعّل لهذا العميل", **info)
     if after > customer.credit_limit:
-        if approver is None or approver.role_id not in SUPERVISOR_ROLES or not approver.is_active:
+        if not _approver_ok(approver, "sale.over_credit_limit"):
             raise CreditLimitExceeded("تجاوز سقف الدين يحتاج اعتماد مشرف", **info)
         info["approved_by"] = str(approver.id)
     return info
 
 
 def post_sale(actor: User, data: SaleInput, idempotency_key: str, now=None) -> PostResult:
-    _require_role(actor, SALE_ROLES, "بيع")
+    _require_perm(actor, "sale.post", "بيع")
     now = _now(now)
     check_amount(data.discount, name="discount")
     for p in data.payments:
@@ -410,31 +421,50 @@ def post_sale(actor: User, data: SaleInput, idempotency_key: str, now=None) -> P
 
         customer = None
         credit_info = {}
+        approver = (
+            User.objects.filter(pk=data.approved_by_id).first() if data.approved_by_id else None
+        )
         if data.customer_id:
             customer = Customer.objects.get(pk=data.customer_id, is_archived=False)
         if (credit_part or bank_part) and customer is None:
             raise InvalidDocument("الآجل والتحويل المعلّق يحتاجان عميلاً معروفاً")
         if customer is not None:
-            approver = (
-                User.objects.filter(pk=data.approved_by_id).first() if data.approved_by_id else None
-            )
             # المعلّق يُعامل ديناً حتى يُؤكَّد
             credit_info = _check_credit(customer, credit_part + bank_part, approver)
 
-        # المخزون: فحص الكفاية ثم الصرف بالمتوسط الحالي
+        # قفل البيع على أصناف جلسة جرد مفتوحة (أمر العمل 6.2)
+        locked = set(
+            InventoryCountLine.objects.filter(
+                count__status="draft", product_id__in=[ln["product"].id for ln in prepared]
+            ).values_list("product__name_ar", flat=True)
+        )
+        if locked:
+            raise InvalidDocument(
+                "الصنف في جلسة جرد مفتوحة؛ أكمل الجرد أولاً: " + "، ".join(sorted(locked))
+            )
+
+        # المخزون: فحص الكفاية ثم الصرف بالمتوسط الحالي؛ السالب بإعداد المتجر واعتماد مشرف
+        store = Store.objects.first()
+        allow_negative = bool(store and store.allow_negative_stock) and _approver_ok(
+            approver, "sale.negative_stock"
+        )
         balances = {}
         for ln in prepared:
             bal = balances.setdefault(ln["product"].id, _balance(ln["product"]))
-            if bal.qty_milli < ln["base_qty"]:
+            try:
+                new, cost = costing.issue(
+                    costing.Balance(bal.qty_milli, bal.avg_cost_milli),
+                    ln["base_qty"],
+                    allow_negative=allow_negative,
+                )
+            except costing.InsufficientStockError as exc:
                 raise InsufficientStock(
                     f"الكمية غير متوفرة: {ln['product'].name_ar}",
                     product_id=str(ln["product"].id),
-                    available=bal.qty_milli,
-                    requested=ln["base_qty"],
-                )
-            new, cost = costing.issue(
-                costing.Balance(bal.qty_milli, bal.avg_cost_milli), ln["base_qty"]
-            )
+                    available=exc.available,
+                    requested=exc.requested,
+                ) from exc
+            ln["provisional"] = bal.qty_milli < ln["base_qty"]
             bal.qty_milli = new.qty_milli
             ln["cost"] = cost
 
@@ -466,6 +496,7 @@ def post_sale(actor: User, data: SaleInput, idempotency_key: str, now=None) -> P
                 discount=ln["discount"],
                 total=ln["total"],
                 cost_milli=ln["cost"],
+                cost_provisional=ln["provisional"],
             )
             StockMovement.objects.create(
                 sequence=next_sequence(),
@@ -542,7 +573,7 @@ def confirm_bank_transfer(
     actor: User, payment_id, decision: str, idempotency_key: str, now=None
 ) -> PostResult:
     """تأكيد/رفض تحويل بنكك معلّق. التأكيد وحده يطفئ الدين (سند تأكيد مخصَّص على الفاتورة)."""
-    _require_role(actor, SUPERVISOR_ROLES, "تأكيد تحويل")
+    _require_perm(actor, "bank.confirm", "تأكيد تحويل")
     if decision not in (BankStatus.CONFIRMED, BankStatus.REJECTED):
         raise InvalidDocument("القرار confirmed أو rejected")
     now = _now(now)
@@ -613,7 +644,7 @@ def post_receipt(
     now=None,
 ) -> PostResult:
     """سند قبض لتحصيل دين قديم. ليس مبيعات. النقدي يدخل درج الوردية المفتوحة."""
-    _require_role(actor, SALE_ROLES, "تحصيل")
+    _require_perm(actor, "sale.post", "تحصيل")
     check_amount(amount, name="amount")
     if amount == 0:
         raise InvalidDocument("مبلغ السند صفر")
@@ -622,7 +653,7 @@ def post_receipt(
     if method == ReceiptMethod.BANK and not reference.strip():
         raise InvalidDocument("التحويل يحتاج مرجعاً")
     if manual_allocations:
-        _require_role(actor, SUPERVISOR_ROLES, "تخصيص يدوي")
+        _require_perm(actor, "receipt.manual_allocation", "تخصيص يدوي")
     now = _now(now)
     payload = {
         "customer_id": str(customer_id),
@@ -691,7 +722,7 @@ def post_receipt(
 
 def reverse_sale(actor: User, sale_id, reason: str, idempotency_key: str, shift_id=None, now=None):
     """مستند عكسي كامل للفاتورة: المخزون يعود بتكلفته، الدين يُلغى، النقد يُرد في الوردية المفتوحة."""
-    _require_role(actor, SUPERVISOR_ROLES, "عكس فاتورة")
+    _require_perm(actor, "sale.return", "عكس فاتورة")
     if not reason.strip():
         raise InvalidDocument("سبب العكس إلزامي")
     now = _now(now)
@@ -835,7 +866,7 @@ def reverse_receipt(
     actor: User, receipt_id, reason: str, idempotency_key: str, shift_id=None, now=None
 ):
     """سند عكسي لسند تحصيل (مثلاً سُجِّل على عميل خاطئ). لا محو."""
-    _require_role(actor, SUPERVISOR_ROLES, "عكس سند")
+    _require_perm(actor, "sale.return", "عكس سند")
     if not reason.strip():
         raise InvalidDocument("سبب العكس إلزامي")
     now = _now(now)
@@ -890,3 +921,416 @@ def reverse_receipt(
         return rev.id, result
 
     return run_idempotent(idempotency_key, "reverse_receipt", payload, do)
+
+
+# ---------- المشتريات والموردون (المرحلة 3، نقطة 3أ) ----------
+
+
+def _refresh_supplier(supplier: Supplier) -> None:
+    supplier.payable_balance = payables.outstanding(supplier.id)
+    supplier.save(update_fields=["payable_balance"])
+
+
+def post_purchase(actor: User, purchase_id, idempotency_key: str, now=None) -> PostResult:
+    """اعتماد فاتورة شراء مسودة: استلام المخزون بتكلفة وحدة الشراء ومعاملها، وقيد مستحق للمورد."""
+    _require_perm(actor, "purchase.manage", "اعتماد شراء")
+    now = _now(now)
+    payload = {"purchase_id": str(purchase_id)}
+
+    def do():
+        purchase = Purchase.objects.select_related("supplier").get(pk=purchase_id)
+        if purchase.status != DocumentStatus.DRAFT:
+            raise InvalidDocument("الفاتورة ليست مسودة")
+        if purchase.supplier.is_archived:
+            raise InvalidDocument("المورد مؤرشف")
+        lines = list(purchase.lines.select_related("product", "product_unit"))
+        if not lines:
+            raise InvalidDocument("الفاتورة بلا بنود")
+        total = 0
+        for line in lines:
+            check_milli(line.qty_milli)
+            check_amount(line.unit_cost, name="unit_cost")
+            factor = line.product_unit.factor_milli if line.product_unit_id else MILLI
+            base_qty = line.qty_milli * factor // MILLI
+            cost_milli = costing.purchase_unit_cost_milli(line.unit_cost, factor)
+            line.unit_factor_milli = factor
+            line.total = line_total(line.qty_milli, line.unit_cost)
+            line.save(update_fields=["unit_factor_milli", "total"])
+            total += line.total
+            bal = _balance(line.product)
+            new = costing.receive(
+                costing.Balance(bal.qty_milli, bal.avg_cost_milli), base_qty, cost_milli
+            )
+            bal.qty_milli, bal.avg_cost_milli = new.qty_milli, new.avg_cost_milli
+            bal.save()
+            StockMovement.objects.create(
+                sequence=next_sequence(),
+                run_id=runtime.RUN_ID,
+                product=line.product,
+                qty_milli=base_qty,
+                cost_milli=cost_milli,
+                kind=MovementKind.PURCHASE,
+                document_type="purchase",
+                document_id=purchase.id,
+                created_by=actor,
+            )
+        purchase.number = next_number("PUR")
+        purchase.status = DocumentStatus.POSTED
+        purchase.sequence = next_sequence()
+        purchase.run_id = runtime.RUN_ID
+        purchase.posted_by = actor
+        purchase.posted_at = now
+        purchase.total = total
+        purchase.idempotency_key = idempotency_key
+        purchase.save()
+        payables.add_entry(
+            purchase.supplier,
+            "purchase",
+            total,
+            purchase.invoice_date,
+            "purchase",
+            purchase.id,
+            next_sequence(),
+        )
+        _refresh_supplier(purchase.supplier)
+        result = {
+            "number": purchase.number,
+            "total": total,
+            "payable": purchase.supplier.payable_balance,
+        }
+        audit(actor, "purchase.post", "purchase", purchase.id, result)
+        return purchase.id, result
+
+    return run_idempotent(idempotency_key, "post_purchase", payload, do)
+
+
+def post_purchase_return(actor: User, return_id, idempotency_key: str, now=None) -> PostResult:
+    """اعتماد مرتجع شراء: الكمية تخرج بتكلفة استلامها، وقيد سالب على المورد."""
+    _require_perm(actor, "purchase.manage", "اعتماد مرتجع شراء")
+    now = _now(now)
+    payload = {"return_id": str(return_id)}
+
+    def do():
+        ret = PurchaseReturn.objects.select_related("purchase__supplier").get(pk=return_id)
+        if ret.status != DocumentStatus.DRAFT:
+            raise InvalidDocument("المرتجع ليس مسودة")
+        purchase = ret.purchase
+        if purchase.status != DocumentStatus.POSTED:
+            raise InvalidDocument("المرتجع من فاتورة شراء معتمدة فقط")
+        lines = list(
+            ret.lines.select_related("purchase_line__product", "purchase_line__product_unit")
+        )
+        if not lines:
+            raise InvalidDocument("المرتجع بلا بنود")
+        total = 0
+        for rl in lines:
+            pl = rl.purchase_line
+            already = (
+                PurchaseReturnLine.objects.filter(
+                    purchase_line=pl, purchase_return__status=DocumentStatus.POSTED
+                ).aggregate(s=Sum("qty_milli"))["s"]
+                or 0
+            )
+            if rl.qty_milli <= 0 or rl.qty_milli + already > pl.qty_milli:
+                raise InvalidDocument(
+                    f"{pl.product.name_ar}: كمية المرتجع تتجاوز المتبقي القابل للرد",
+                    available=pl.qty_milli - already,
+                )
+            factor = pl.unit_factor_milli
+            base_qty = rl.qty_milli * factor // MILLI
+            cost_milli = costing.purchase_unit_cost_milli(pl.unit_cost, factor)
+            bal = _balance(pl.product)
+            try:
+                new = costing.remove_at_cost(
+                    costing.Balance(bal.qty_milli, bal.avg_cost_milli), base_qty, cost_milli
+                )
+            except costing.InsufficientStockError as exc:
+                raise InsufficientStock(
+                    f"الكمية غير متوفرة للرد: {pl.product.name_ar}",
+                    product_id=str(pl.product_id),
+                    available=exc.available,
+                    requested=exc.requested,
+                ) from exc
+            bal.qty_milli, bal.avg_cost_milli = new.qty_milli, new.avg_cost_milli
+            bal.save()
+            StockMovement.objects.create(
+                sequence=next_sequence(),
+                run_id=runtime.RUN_ID,
+                product=pl.product,
+                qty_milli=-base_qty,
+                cost_milli=cost_milli,
+                kind=MovementKind.PURCHASE_RETURN,
+                document_type="purchase_return",
+                document_id=ret.id,
+                created_by=actor,
+            )
+            total += line_total(rl.qty_milli, pl.unit_cost)
+        ret.number = next_number("PRT")
+        ret.status = DocumentStatus.POSTED
+        ret.sequence = next_sequence()
+        ret.run_id = runtime.RUN_ID
+        ret.posted_by = actor
+        ret.posted_at = now
+        ret.total = total
+        ret.idempotency_key = idempotency_key
+        ret.save()
+        payables.add_entry(
+            purchase.supplier,
+            "purchase_return",
+            -total,
+            now.date(),
+            "purchase_return",
+            ret.id,
+            next_sequence(),
+        )
+        _refresh_supplier(purchase.supplier)
+        result = {
+            "number": ret.number,
+            "total": total,
+            "payable": purchase.supplier.payable_balance,
+        }
+        audit(actor, "purchase_return.post", "purchase_return", ret.id, result)
+        return ret.id, result
+
+    return run_idempotent(idempotency_key, "post_purchase_return", payload, do)
+
+
+def post_supplier_payment(
+    actor: User, payment_id, idempotency_key: str, shift_id=None, now=None
+) -> PostResult:
+    """دفعة لمورد: نقدية من درج الوردية المفتوحة أو تحويل؛ تُخصَّص على الأقدم استحقاقاً.
+
+    لا تتجاوز المستحق في 3أ (الدفع المقدم للمورد في مرحلة لاحقة).
+    """
+    _require_perm(actor, "purchase.manage", "دفعة لمورد")
+    now = _now(now)
+    payload = {"payment_id": str(payment_id), "shift_id": str(shift_id) if shift_id else None}
+
+    def do():
+        payment = SupplierPayment.objects.select_related("supplier").get(pk=payment_id)
+        if payment.status != DocumentStatus.DRAFT:
+            raise InvalidDocument("الدفعة ليست مسودة")
+        check_amount(payment.amount, name="amount")
+        if payment.amount == 0:
+            raise InvalidDocument("مبلغ الدفعة صفر")
+        if payment.method == "bank" and not payment.reference.strip():
+            raise InvalidDocument("التحويل يحتاج مرجعاً")
+        outstanding = payables.outstanding(payment.supplier_id)
+        if payment.amount > outstanding:
+            raise InvalidDocument(
+                "الدفعة تتجاوز المستحق للمورد", outstanding=outstanding, amount=payment.amount
+            )
+        shift = None
+        if payment.method == "cash":
+            if not shift_id:
+                raise ShiftError("الدفع النقدي يحتاج وردية مفتوحة")
+            shift = _open_shift(shift_id)
+        payment.number = next_number("SPY")
+        payment.status = DocumentStatus.POSTED
+        payment.sequence = next_sequence()
+        payment.run_id = runtime.RUN_ID
+        payment.posted_by = actor
+        payment.posted_at = now
+        payment.idempotency_key = idempotency_key
+        payment.save()
+        allocated = payables.allocate_fifo(
+            payment.supplier_id, payment.id, payment.amount, next_sequence
+        )
+        if allocated != payment.amount:
+            raise InvalidDocument("تعذر تخصيص كامل الدفعة")
+        if shift is not None:
+            _cash_movement(
+                shift,
+                CashKind.SUPPLIER_PAYMENT,
+                -payment.amount,
+                "supplier_payment",
+                payment.id,
+                actor,
+            )
+        _refresh_supplier(payment.supplier)
+        result = {
+            "number": payment.number,
+            "amount": payment.amount,
+            "payable": payment.supplier.payable_balance,
+        }
+        audit(actor, "supplier_payment.post", "supplier_payment", payment.id, result)
+        return payment.id, result
+
+    return run_idempotent(idempotency_key, "post_supplier_payment", payload, do)
+
+
+# ---------- التسويات والجرد ----------
+
+
+def _apply_adjustment(adjustment: Adjustment, actor: User, now, kind: str) -> None:
+    """تطبيق تسوية على الرصيد: الزيادة بالمتوسط الحالي، والنقص بالمتوسط دون سالب."""
+    bal = _balance(adjustment.product)
+    current = costing.Balance(bal.qty_milli, bal.avg_cost_milli)
+    if adjustment.qty_milli > 0:
+        new = costing.receive(current, adjustment.qty_milli, current.avg_cost_milli)
+        cost = current.avg_cost_milli
+    else:
+        try:
+            new, cost = costing.issue(current, -adjustment.qty_milli)
+        except costing.InsufficientStockError as exc:
+            raise InsufficientStock(
+                f"الكمية غير متوفرة للتسوية: {adjustment.product.name_ar}",
+                product_id=str(adjustment.product_id),
+                available=exc.available,
+                requested=exc.requested,
+            ) from exc
+    bal.qty_milli, bal.avg_cost_milli = new.qty_milli, new.avg_cost_milli
+    bal.save()
+    StockMovement.objects.create(
+        sequence=next_sequence(),
+        run_id=runtime.RUN_ID,
+        product=adjustment.product,
+        qty_milli=adjustment.qty_milli,
+        cost_milli=cost,
+        kind=kind,
+        document_type="adjustment",
+        document_id=adjustment.id,
+        created_by=actor,
+    )
+    adjustment.cost_milli = cost
+
+
+def post_adjustment(actor: User, adjustment_id, idempotency_key: str, now=None) -> PostResult:
+    _require_perm(actor, "inventory.count", "اعتماد تسوية")
+    now = _now(now)
+    payload = {"adjustment_id": str(adjustment_id)}
+
+    def do():
+        adj = Adjustment.objects.select_related("product").get(pk=adjustment_id)
+        if adj.status != "draft":
+            raise InvalidDocument("التسوية ليست مسودة")
+        if adj.qty_milli == 0:
+            raise InvalidDocument("كمية التسوية صفر")
+        _apply_adjustment(adj, actor, now, MovementKind.ADJUSTMENT)
+        adj.number = next_number("ADJ")
+        adj.status = "posted"
+        adj.sequence = next_sequence()
+        adj.posted_by = actor
+        adj.posted_at = now
+        adj.idempotency_key = idempotency_key
+        adj.save()
+        result = {"number": adj.number, "qty_milli": adj.qty_milli, "reason": adj.reason}
+        audit(actor, "adjustment.post", "adjustment", adj.id, result)
+        return adj.id, result
+
+    return run_idempotent(idempotency_key, "post_adjustment", payload, do)
+
+
+def reverse_adjustment(actor: User, adjustment_id, reason: str, idempotency_key: str, now=None):
+    """تسوية عكسية بنفس الكمية معكوسة الإشارة وبنفس التكلفة المسجَّلة."""
+    _require_perm(actor, "inventory.count", "عكس تسوية")
+    if not reason.strip():
+        raise InvalidDocument("سبب العكس إلزامي")
+    now = _now(now)
+    payload = {"adjustment_id": str(adjustment_id), "reason": reason}
+
+    def do():
+        orig = Adjustment.objects.select_related("product").get(pk=adjustment_id)
+        if orig.status != "posted":
+            raise AlreadyReversed("التسوية معكوسة أو غير معتمدة")
+        rev = Adjustment.objects.create(
+            product=orig.product,
+            qty_milli=-orig.qty_milli,
+            reason=orig.reason,
+            note=f"عكس {orig.number}: {reason}"[:200],
+            created_by=actor,
+        )
+        bal = _balance(orig.product)
+        current = costing.Balance(bal.qty_milli, bal.avg_cost_milli)
+        if rev.qty_milli > 0:
+            new = costing.receive(current, rev.qty_milli, orig.cost_milli or current.avg_cost_milli)
+        else:
+            try:
+                new = costing.remove_at_cost(current, -rev.qty_milli, orig.cost_milli or 0)
+            except costing.InsufficientStockError as exc:
+                raise InsufficientStock(
+                    f"الكمية غير متوفرة للعكس: {orig.product.name_ar}",
+                    product_id=str(orig.product_id),
+                    available=exc.available,
+                    requested=exc.requested,
+                ) from exc
+        bal.qty_milli, bal.avg_cost_milli = new.qty_milli, new.avg_cost_milli
+        bal.save()
+        StockMovement.objects.create(
+            sequence=next_sequence(),
+            run_id=runtime.RUN_ID,
+            product=orig.product,
+            qty_milli=rev.qty_milli,
+            cost_milli=orig.cost_milli or 0,
+            kind=MovementKind.ADJUSTMENT_REVERSAL,
+            document_type="adjustment",
+            document_id=rev.id,
+            created_by=actor,
+        )
+        rev.number = next_number("ADJ")
+        rev.status = "posted"
+        rev.sequence = next_sequence()
+        rev.posted_by = actor
+        rev.posted_at = now
+        rev.cost_milli = orig.cost_milli
+        rev.idempotency_key = idempotency_key
+        rev.save()
+        orig.status = "reversed"
+        orig.save(update_fields=["status"])
+        result = {"number": rev.number, "reverses": orig.number}
+        audit(actor, "adjustment.reverse", "adjustment", orig.id, {**result, "reason": reason})
+        return rev.id, result
+
+    return run_idempotent(idempotency_key, "reverse_adjustment", payload, do)
+
+
+def post_inventory_count(actor: User, count_id, idempotency_key: str, now=None) -> PostResult:
+    """اعتماد جلسة جرد: كل بند معدود بفرق يصبح تسوية معتمدة بسببه؛ غير المعدود لا يتغير."""
+    _require_perm(actor, "inventory.count", "اعتماد جرد")
+    now = _now(now)
+    payload = {"count_id": str(count_id)}
+
+    def do():
+        count = InventoryCount.objects.get(pk=count_id)
+        if count.status != "draft":
+            raise InvalidDocument("الجلسة ليست مفتوحة")
+        lines = list(count.lines.select_related("product").filter(counted_qty_milli__isnull=False))
+        if not lines:
+            raise InvalidDocument("لا بنود معدودة في الجلسة")
+        created = []
+        for line in lines:
+            bal = _balance(line.product)
+            # الفرق يُحسب على الرصيد الحالي لا لقطة البدء: ما بيع أثناء الجلسة ممنوع أصلاً
+            diff = line.counted_qty_milli - bal.qty_milli
+            if diff == 0:
+                continue
+            adj = Adjustment.objects.create(
+                product=line.product,
+                qty_milli=diff,
+                reason=line.reason or AdjustmentReason.COUNT,
+                note=line.note or f"جرد {count.id}",
+                count_line=line,
+                created_by=actor,
+            )
+            _apply_adjustment(adj, actor, now, MovementKind.ADJUSTMENT)
+            adj.number = next_number("ADJ")
+            adj.status = "posted"
+            adj.sequence = next_sequence()
+            adj.posted_by = actor
+            adj.posted_at = now
+            adj.idempotency_key = f"{idempotency_key}:{line.id}"
+            adj.save()
+            created.append(
+                {"product": line.product.name_ar, "diff_milli": diff, "number": adj.number}
+            )
+        count.number = next_number("CNT")
+        count.status = "posted"
+        count.posted_by = actor
+        count.posted_at = now
+        count.idempotency_key = idempotency_key
+        count.save()
+        result = {"number": count.number, "adjustments": created, "counted": len(lines)}
+        audit(actor, "inventory.count.post", "inventory_count", count.id, result)
+        return count.id, result
+
+    return run_idempotent(idempotency_key, "post_inventory_count", payload, do)

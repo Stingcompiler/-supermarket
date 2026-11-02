@@ -11,7 +11,9 @@ class MovementKind(models.TextChoices):
     SALE = "sale", "بيع"
     SALE_REVERSAL = "sale_reversal", "عكس بيع"
     PURCHASE = "purchase", "شراء"
+    PURCHASE_RETURN = "purchase_return", "مرتجع شراء"
     ADJUSTMENT = "adjustment", "تسوية"
+    ADJUSTMENT_REVERSAL = "adjustment_reversal", "عكس تسوية"
 
 
 class StockMovement(UUIDModel):
@@ -22,7 +24,7 @@ class StockMovement(UUIDModel):
     )
     qty_milli = models.BigIntegerField()  # موجب دخول، سالب خروج
     cost_milli = models.BigIntegerField()  # تكلفة الوحدة الأساسية وقت الحركة (جنيه × 1000)
-    kind = models.CharField(max_length=16, choices=MovementKind.choices)
+    kind = models.CharField(max_length=24, choices=MovementKind.choices)
     document_type = models.CharField(max_length=32)
     document_id = models.UUIDField()
     created_by = models.ForeignKey(

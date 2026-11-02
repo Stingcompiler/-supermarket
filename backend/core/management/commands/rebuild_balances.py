@@ -30,8 +30,10 @@ def _rebuild_stock(apply: bool) -> list[dict]:
         for m in StockMovement.objects.filter(product_id=pid).order_by("sequence"):
             if m.qty_milli >= 0:
                 bal = costing.receive(bal, m.qty_milli, m.cost_milli)
+            elif m.kind in ("purchase_return", "adjustment_reversal"):
+                bal = costing.remove_at_cost(bal, -m.qty_milli, m.cost_milli)
             else:
-                bal, _ = costing.issue(bal, -m.qty_milli)
+                bal, _ = costing.issue(bal, -m.qty_milli, allow_negative=True)
         stored, _ = StockBalance.objects.get_or_create(product_id=pid)
         if (stored.qty_milli, stored.avg_cost_milli) != (bal.qty_milli, bal.avg_cost_milli):
             diffs.append(
@@ -78,14 +80,42 @@ def _rebuild_customers(apply: bool) -> list[dict]:
     return diffs
 
 
+def _rebuild_suppliers(apply: bool) -> list[dict]:
+    from backend.ledger.payables import rebuild_remaining
+    from backend.parties.models import Supplier
+
+    diffs = []
+    for supplier in Supplier.objects.all():
+        with transaction.atomic():
+            sid = transaction.savepoint()
+            payable = rebuild_remaining(supplier.id)
+            if supplier.payable_balance != payable:
+                diffs.append(
+                    {
+                        "supplier_id": str(supplier.id),
+                        "stored": supplier.payable_balance,
+                        "rebuilt": payable,
+                    }
+                )
+            if apply:
+                supplier.payable_balance = payable
+                supplier.save(update_fields=["payable_balance"])
+                transaction.savepoint_commit(sid)
+            else:
+                transaction.savepoint_rollback(sid)
+    return diffs
+
+
 def rebuild(apply: bool = True) -> dict:
     with transaction.atomic():
         stock = _rebuild_stock(apply)
         customers = _rebuild_customers(apply)
+        suppliers = _rebuild_suppliers(apply)
     return {
         "stock_mismatches": stock,
         "customer_mismatches": customers,
-        "ok": not stock and not customers,
+        "supplier_mismatches": suppliers,
+        "ok": not stock and not customers and not suppliers,
         "movements": StockMovement.objects.count(),
         "credit_total": CustomerCredit.objects.aggregate(s=Sum("remaining"))["s"] or 0,
     }

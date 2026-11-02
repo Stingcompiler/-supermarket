@@ -33,13 +33,14 @@ class CashKind(models.TextChoices):
     REFUND = "refund", "رد نقدي"
     EXPENSE = "expense", "مصروف"
     WITHDRAWAL = "withdrawal", "سحب"
+    SUPPLIER_PAYMENT = "supplier_payment", "دفعة لمورد"
 
 
 class CashMovement(UUIDModel):
     shift = models.ForeignKey(Shift, on_delete=models.PROTECT, related_name="movements")
     sequence = models.BigIntegerField(db_index=True)
     run_id = models.CharField(max_length=32)
-    kind = models.CharField(max_length=16, choices=CashKind.choices)
+    kind = models.CharField(max_length=20, choices=CashKind.choices)
     amount = models.BigIntegerField()  # موجب يدخل الدرج، سالب يخرج
     document_type = models.CharField(max_length=32, blank=True)
     document_id = models.UUIDField(null=True, blank=True)

@@ -99,3 +99,29 @@ class PriceHistory(UUIDModel):
     class Meta:
         db_table = "catalog_price_history"
         ordering = ["-changed_at"]
+
+
+class BulkRepriceJob(UUIDModel):
+    """عملية إعادة تسعير جمعي قابلة للعكس كاملاً بأمر واحد (catalog/reprice.py)."""
+
+    status = models.CharField(max_length=10, default="applied")  # applied | reversed
+    scope = models.JSONField(
+        default=dict
+    )  # {"category_id": ..} | {"product_ids": [..]} | {"all": true}
+    mode = models.CharField(max_length=8)  # percent | amount
+    value = models.BigIntegerField()  # نسبة بالألف (مثلاً 100 = 10%) أو مبلغ بالجنيه للوحدة الأساسية
+    rounding = models.PositiveSmallIntegerField(default=0)  # 0 | 10 | 50 | 100
+    changes = models.PositiveIntegerField(default=0)
+    note = models.CharField(max_length=200, blank=True)
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+"
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    reversed_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.PROTECT, related_name="+"
+    )
+    reversed_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        db_table = "catalog_bulk_reprice_job"
+        ordering = ["-created_at"]

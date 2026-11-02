@@ -27,6 +27,8 @@ class Store(UUIDModel):
     # باركود الموازين EAN-13: بادئة (مثل 20–29) + PLU + قيمة + رقم تحقق
     scale_prefixes = models.CharField(max_length=40, default="20,21,22,23,24,25,26,27,28,29")
     scale_plu_digits = models.PositiveSmallIntegerField(default=5)
+    # السماح بالرصيد السالب: معطّل افتراضياً؛ عند التفعيل يحتاج البيع اعتماد مشرف ويُعلَّم الربح مؤقتاً
+    allow_negative_stock = models.BooleanField(default=False)
     scale_value_mode = models.CharField(
         max_length=8,
         default="weight",

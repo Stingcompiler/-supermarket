@@ -95,3 +95,50 @@ class CustomerCredit(UUIDModel):
 
     class Meta:
         db_table = "ledger_customer_credit"
+
+
+# ---------- دفتر الموردين ----------
+
+
+class PayableKind(models.TextChoices):
+    PURCHASE = "purchase", "فاتورة شراء"
+    PURCHASE_RETURN = "purchase_return", "مرتجع شراء"
+    OPENING_BALANCE = "opening_balance", "رصيد افتتاحي"
+
+
+class PayableEntry(UUIDModel):
+    """قيد مستحق لمورد؛ موجب للشراء، سالب للمرتجع. مستحق المورد = مجموع `remaining` الموقَّع."""
+
+    supplier = models.ForeignKey(
+        "parties.Supplier", on_delete=models.PROTECT, related_name="payables"
+    )
+    sequence = models.BigIntegerField(db_index=True)
+    run_id = models.CharField(max_length=32)
+    kind = models.CharField(max_length=16, choices=PayableKind.choices)
+    amount = models.BigIntegerField()
+    remaining = models.BigIntegerField()
+    due_date = models.DateField()
+    source_type = models.CharField(max_length=32)
+    source_id = models.UUIDField()
+    reversal_of = models.OneToOneField(
+        "self", null=True, blank=True, on_delete=models.PROTECT, related_name="reversed_by"
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = "ledger_payable_entry"
+        ordering = ["sequence"]
+
+
+class PayableAllocation(UUIDModel):
+    """تخصيص دفعة مورد (purchases.SupplierPayment) على قيد مستحق."""
+
+    payment_id = models.UUIDField(db_index=True)
+    entry = models.ForeignKey(PayableEntry, on_delete=models.PROTECT, related_name="allocations")
+    amount = models.BigIntegerField()
+    sequence = models.BigIntegerField(db_index=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = "ledger_payable_allocation"
+        ordering = ["sequence"]

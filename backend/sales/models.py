@@ -33,6 +33,7 @@ class SaleLine(UUIDModel):
     discount = models.BigIntegerField(default=0)
     total = models.BigIntegerField()
     cost_milli = models.BigIntegerField()  # تكلفة الوحدة الأساسية وقت الاعتماد
+    cost_provisional = models.BooleanField(default=False)  # بيع برصيد سالب: التكلفة آخر متوسط معروف
 
     class Meta:
         db_table = "sales_sale_line"

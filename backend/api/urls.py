@@ -6,6 +6,7 @@ from . import views_backup as B
 from . import views_catalog as C
 from . import views_drafts as D
 from . import views_import as I
+from . import views_posting3 as P3
 from . import views_store as S
 
 urlpatterns = [
@@ -51,6 +52,19 @@ urlpatterns = [
     path("suppliers/<uuid:pk>/", D.SupplierDetailView.as_view()),
     path("purchases/", D.PurchasesView.as_view()),
     path("purchases/<uuid:pk>/", D.PurchaseDetailView.as_view()),
+    path("purchases/<uuid:pk>/post/", P3.PurchasePostView.as_view()),
+    path("purchases/<uuid:pk>/returns/", P3.PurchaseReturnsListView.as_view()),
+    path("purchase-returns/<uuid:pk>/", P3.PurchaseReturnDetailView.as_view()),
+    path("purchase-returns/<uuid:pk>/post/", P3.PurchaseReturnPostView.as_view()),
+    path("suppliers/<uuid:pk>/statement/", P3.SupplierStatementView.as_view()),
+    path("suppliers/<uuid:pk>/payments/", P3.SupplierPaymentsView.as_view()),
+    path("inventory/adjustments/<uuid:pk>/post/", P3.AdjustmentPostView.as_view()),
+    path("inventory/adjustments/<uuid:pk>/reverse/", P3.AdjustmentReverseView.as_view()),
+    path("inventory/counts/<uuid:pk>/post/", P3.CountPostView.as_view()),
+    path("reprice/preview/", P3.RepricePreviewView.as_view()),
+    path("reprice/jobs/", P3.RepriceJobsView.as_view()),
+    path("reprice/jobs/<uuid:pk>/reverse/", P3.RepriceReverseView.as_view()),
+    path("settings/store/", P3.StoreSettingsView.as_view()),
     path("purchase-returns/", D.PurchaseReturnsView.as_view()),
     path("inventory/counts/", D.CountsView.as_view()),
     path("inventory/counts/<uuid:pk>/", D.CountDetailView.as_view()),

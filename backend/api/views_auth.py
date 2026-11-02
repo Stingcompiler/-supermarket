@@ -66,6 +66,7 @@ class StatusView(APIView):
                 "store_name": store.name if store else "",
                 "app_version": app_version(),
                 "accepting_writes": runtime.accepting_writes(),
+                "allow_negative_stock": bool(store and store.allow_negative_stock),
             }
         )
 

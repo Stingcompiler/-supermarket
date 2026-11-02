@@ -650,10 +650,13 @@ input.search {
 
 /* ---------- الهيكل الإداري ---------- */
 
+/* الإطار بارتفاع النافذة: الرأس والقائمة والتذييل ثابتة، والمحتوى وحده يتمرر */
 .shell {
-  min-height: 100%;
+  height: 100vh;
+  height: 100dvh;
   display: flex;
   flex-direction: column;
+  overflow: hidden;
 }
 .topbar,
 .pos-head {
@@ -733,6 +736,9 @@ input.search {
 .sidebar {
   width: 232px;
   flex: none;
+  /* القائمة الطويلة تتمرر وحدها دون أن تحرك الصفحة */
+  overflow-y: auto;
+  overscroll-behavior: contain;
   background: var(--sidebar-bg);
   color: var(--sidebar-text);
   padding: var(--space-4) var(--space-3);
@@ -1946,6 +1952,10 @@ textarea:focus-visible {
   margin: 0 0 var(--space-3);
 }
 @media print {
+  .shell {
+    height: auto;
+    overflow: visible;
+  }
   .content {
     overflow: visible;
   }

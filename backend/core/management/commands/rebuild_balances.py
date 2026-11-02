@@ -12,9 +12,9 @@ from django.core.management.base import BaseCommand
 from django.db import transaction
 from django.db.models import Sum
 
-from backend.core.models import DocumentStatus
 from backend.inventory import costing
 from backend.inventory.models import StockBalance, StockMovement
+from backend.ledger.credit import rebuild_remaining as rebuild_credit
 from backend.ledger.models import CustomerCredit
 from backend.ledger.position import rebuild_receivable_from_allocations
 from backend.parties.models import Customer
@@ -54,21 +54,17 @@ def _rebuild_customers(apply: bool) -> list[dict]:
     for customer in Customer.objects.all():
         with transaction.atomic():
             sid = transaction.savepoint()
-            receivable = rebuild_receivable_from_allocations(customer.id)
-            credit = 0
-            for c in CustomerCredit.objects.filter(customer=customer).select_related("receipt"):
-                expected = 0 if c.receipt.status == DocumentStatus.REVERSED else c.amount
-                if c.remaining != expected:
-                    c.remaining = expected
-                    c.save(update_fields=["remaining"])
-                credit += expected
+            receivable, fixed_entries = rebuild_receivable_from_allocations(customer.id)
+            credit, fixed_credits = rebuild_credit(customer.id)
             stored = (customer.receivable_balance, customer.credit_balance)
-            if stored != (receivable, credit):
+            if stored != (receivable, credit) or fixed_entries or fixed_credits:
                 diffs.append(
                     {
                         "customer_id": str(customer.id),
                         "stored": list(stored),
                         "rebuilt": [receivable, credit],
+                        "fixed_entries": fixed_entries,
+                        "fixed_credits": fixed_credits,
                     }
                 )
             if apply:
@@ -88,13 +84,14 @@ def _rebuild_suppliers(apply: bool) -> list[dict]:
     for supplier in Supplier.objects.all():
         with transaction.atomic():
             sid = transaction.savepoint()
-            payable = rebuild_remaining(supplier.id)
-            if supplier.payable_balance != payable:
+            payable, fixed_entries = rebuild_remaining(supplier.id)
+            if supplier.payable_balance != payable or fixed_entries:
                 diffs.append(
                     {
                         "supplier_id": str(supplier.id),
                         "stored": supplier.payable_balance,
                         "rebuilt": payable,
+                        "fixed_entries": fixed_entries,
                     }
                 )
             if apply:

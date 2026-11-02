@@ -49,9 +49,13 @@ def allocate_fifo(supplier_id, payment_id, amount: int, next_sequence) -> int:
     return amount - remaining
 
 
-def rebuild_remaining(supplier_id) -> int:
-    """remaining = amount − Σتخصيصات للقيود الموجبة؛ السالبة ثابتة. يعيد المستحق."""
+def rebuild_remaining(supplier_id) -> tuple[int, int]:
+    """remaining = amount − Σتخصيصات للقيود الموجبة؛ السالبة ثابتة.
+
+    يعيد (المستحق، عدد الصفوف المصحَّحة).
+    """
     total = 0
+    fixed = 0
     for entry in PayableEntry.objects.filter(supplier_id=supplier_id):
         if entry.amount <= 0:
             expected = entry.amount
@@ -63,5 +67,6 @@ def rebuild_remaining(supplier_id) -> int:
         if entry.remaining != expected:
             entry.remaining = expected
             entry.save(update_fields=["remaining"])
+            fixed += 1
         total += expected
-    return total
+    return total, fixed

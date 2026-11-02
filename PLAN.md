@@ -7,10 +7,12 @@
 
 ## الحالة
 
-- **الجلسة الحالية:** 4أ — نواة الديون (Fable 5.1). بدأت 2026-11-02 في نفس المحادثة بعد تأكيد بوابة 3 (بقرار المالك).
-- **المنجز:** تفصيل 4أ في القسم 3.
-- **المتبقي:** 4أ.1–4أ.7 ثم نقطة التبديل 4أ.
-- **آخر نقطة تبديل:** 3ب — نُفِّذت.
+- **الجلسة الحالية:** 4أ — نواة الديون (Fable 5.1) — **وصلت إلى نقطة التبديل 4أ**. التالي: الجلسة 4ب بـ**Opus 5.5** (جلسة جديدة).
+- **المنجز (4أ، 2026-11-02):** 4أ.1–4أ.7: الرصيد المقدم (`CustomerCreditUse`، `apply_customer_credit`، `use_credit` في البيع)؛ الإعفاء (`waive_debt`)؛ الأرصدة الافتتاحية (`OpeningBalance`، `post_opening_balance` لعميل أو مورد)؛ المرتجعات (`SalesReturn`، `post_sales_return` بتسوية ثلاثية)؛ أعمار الدين (`ledger/aging.py`)؛ `rebuild_balances` يبلّغ عن الصفوف المصحَّحة؛ عكس سندات التطبيق والإعفاء. صلاحيات `credit.apply`، `debt.waive`، `opening_balance.post`. القرارات D-074–D-082.
+- **نتائج آلية:** 195 pytest (12 اختباراً جديداً منها سيناريوهات القسم 11: سداد جزئي ← مرتجع ← دفعة زائدة، سند على عميل خاطئ، عميلان بنفس الهاتف، وردية فيها تحصيل قديم، بنكك معلّق ثم مؤكد، أرصدة افتتاحية بلا مبيعات) + 17 vitest؛ ruff نظيف؛ لا اختبار قائم عُدِّل. الاختبارات كشفت ثغرتين وأُصلحتا قبل الالتزام: احتساب الإشعار الدائن مدفوعاً (D-076)، وعدم إبلاغ `rebuild` عن صفوف مصحَّحة (D-081).
+- **واجهة النواة لـ4ب (Opus):** `posting.post_sales_return(actor, ReturnInput(sale_id, lines=[ReturnLineInput(sale_line_id, qty_milli)], reason, reduce_debt, cash_refund, customer_credit, shift_id), key)`؛ `apply_customer_credit(actor, customer_id, key, amount=None, manual_allocations=None)`؛ `waive_debt(actor, customer_id, amount, reason, key, manual_allocations=None)`؛ `post_opening_balance(actor, key, customer_id=|supplier_id=, amount, as_of, due_date=None, note="")`؛ `SaleInput.use_credit`؛ `ledger.aging.customer_aging(as_of, customer_id=None)`؛ `ledger.credit.available(customer_id)`؛ `reverse_receipt` يعمل الآن على `collection` و`credit_applied` و`write_off`. أنواع السندات الجديدة في `ReceiptKind` للكشف والتقارير. **لا تعديل عليها في 4ب.**
+- **المتبقي لـOpus 5.5 (4ب):** الشاشات والتقارير: المرتجع من الفاتورة (الكمية القابلة للرد وأثره على المخزون والحساب)، الإعفاء، الرصيد الافتتاحي، أعمار الدين، تحصيل حسب موظف/وسيلة، الأرصدة الدائنة، تجاوزات السقف، المصروفات والسحب من الوردية، إيصال السداد وإيصال المرتجع؛ ثم نقطة التبديل 4ب (مراجعة Fable).
+- **آخر نقطة تبديل:** 4أ — وصلت إليها.
 - **المرحلة الجارية:** 4.
 - **بوابات مؤكدة من المالك كتابةً:** المرحلة 1 — 2026-11-01؛ المرحلة 2 — 2026-11-02؛ المرحلة 3 — 2026-11-02 (ثلاثتها بلا اختبار يدوي؛ انظر القسم 5).
 ---

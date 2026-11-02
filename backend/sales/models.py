@@ -69,3 +69,38 @@ class SalePayment(UUIDModel):
 
     class Meta:
         db_table = "sales_sale_payment"
+
+
+class ReturnSettlement(models.TextChoices):
+    REDUCE_DEBT = "reduce_debt", "تخفيض الدين"
+    CASH_REFUND = "cash_refund", "رد نقدي"
+    CUSTOMER_CREDIT = "customer_credit", "رصيد مقدم للعميل"
+
+
+class SalesReturn(Document):
+    """مرتجع من فاتورة معتمدة بكمياتها المتبقية القابلة للرد. المخزون يعود بتكلفة بند البيع."""
+
+    sale = models.ForeignKey(Sale, on_delete=models.PROTECT, related_name="returns")
+    shift = models.ForeignKey(
+        "cash.Shift", null=True, blank=True, on_delete=models.PROTECT, related_name="returns"
+    )
+    reason = models.CharField(max_length=200)
+    total = models.BigIntegerField()
+    reduce_debt = models.BigIntegerField(default=0)
+    cash_refund = models.BigIntegerField(default=0)
+    customer_credit = models.BigIntegerField(default=0)
+
+    class Meta(Document.Meta):
+        db_table = "sales_return"
+
+
+class SalesReturnLine(UUIDModel):
+    sales_return = models.ForeignKey(SalesReturn, on_delete=models.CASCADE, related_name="lines")
+    sale_line = models.ForeignKey(SaleLine, on_delete=models.PROTECT, related_name="returns")
+    qty_milli = models.BigIntegerField()  # بوحدة البيع الأصلية
+    base_qty_milli = models.BigIntegerField()
+    amount = models.BigIntegerField()  # قيمة المرتجع بسعر البيع التاريخي بعد خصم البند
+    cost_milli = models.BigIntegerField()  # تكلفة بند البيع الأصلية
+
+    class Meta:
+        db_table = "sales_return_line"

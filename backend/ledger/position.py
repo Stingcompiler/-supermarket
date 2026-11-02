@@ -44,9 +44,10 @@ def compute_position(customer_id) -> Position:
     return Position(receivable=receivable, credit=credit, pending_bank=pending)
 
 
-def rebuild_receivable_from_allocations(customer_id) -> int:
-    """إعادة حساب `remaining` لكل قيد من مجموع تخصيصاته؛ يعيد الدين الناتج."""
+def rebuild_receivable_from_allocations(customer_id) -> tuple[int, int]:
+    """إعادة حساب `remaining` لكل قيد من مجموع تخصيصاته؛ يعيد (الدين الناتج، عدد الصفوف المصحَّحة)."""
     total = 0
+    fixed = 0
     for entry in ReceivableEntry.objects.filter(customer_id=customer_id):
         if entry.amount <= 0:
             expected = entry.amount  # القيد العكسي ثابت بقيمته السالبة
@@ -58,8 +59,9 @@ def rebuild_receivable_from_allocations(customer_id) -> int:
         if entry.remaining != expected:
             entry.remaining = expected
             entry.save(update_fields=["remaining"])
+            fixed += 1
         total += expected
-    return total
+    return total, fixed
 
 
 def statement(customer_id) -> list[dict]:

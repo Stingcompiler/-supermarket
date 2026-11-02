@@ -10,6 +10,7 @@ class MovementKind(models.TextChoices):
     OPENING = "opening", "رصيد افتتاحي"
     SALE = "sale", "بيع"
     SALE_REVERSAL = "sale_reversal", "عكس بيع"
+    SALE_RETURN = "sale_return", "مرتجع بيع"
     PURCHASE = "purchase", "شراء"
     PURCHASE_RETURN = "purchase_return", "مرتجع شراء"
     ADJUSTMENT = "adjustment", "تسوية"

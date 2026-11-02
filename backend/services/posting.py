@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import datetime as dt
 from dataclasses import dataclass, field
+from decimal import Decimal
 
 from django.db.models import Sum
 from django.utils import timezone
@@ -19,7 +20,7 @@ from backend.cash.models import CashKind, CashMovement, Shift, ShiftClose, Shift
 from backend.catalog.models import Product, ProductUnit
 from backend.core import runtime
 from backend.core.models import DocumentStatus, Store
-from backend.core.money import MILLI, check_amount, check_milli, line_total
+from backend.core.money import MILLI, check_amount, check_milli, line_total, round_to_pound
 from backend.inventory import costing
 from backend.inventory.models import (
     Adjustment,
@@ -31,10 +32,13 @@ from backend.inventory.models import (
     StockMovement,
 )
 from backend.ledger import allocation, payables
+from backend.ledger import credit as credit_ledger
 from backend.ledger.models import (
     CustomerCredit,
+    CustomerCreditUse,
     CustomerReceipt,
     EntryKind,
+    OpeningBalance,
     ReceiptAllocation,
     ReceiptKind,
     ReceiptMethod,
@@ -43,7 +47,15 @@ from backend.ledger.models import (
 from backend.ledger.position import compute_position
 from backend.parties.models import Customer, Supplier
 from backend.purchases.models import Purchase, PurchaseReturn, PurchaseReturnLine, SupplierPayment
-from backend.sales.models import BankStatus, PaymentMethod, Sale, SaleLine, SalePayment
+from backend.sales.models import (
+    BankStatus,
+    PaymentMethod,
+    Sale,
+    SaleLine,
+    SalePayment,
+    SalesReturn,
+    SalesReturnLine,
+)
 
 from ._tx import PostResult, audit, next_number, next_sequence, run_idempotent
 from .exceptions import (
@@ -84,6 +96,7 @@ class SaleInput:
     discount: int = 0
     note: str = ""
     approved_by_id: str | None = None  # مشرف أجاز تجاوز السقف
+    use_credit: bool = False  # تطبيق الرصيد المقدم للعميل على هذه الفاتورة
 
     def payload(self) -> dict:
         return {
@@ -94,6 +107,7 @@ class SaleInput:
             "discount": self.discount,
             "note": self.note,
             "approved_by_id": self.approved_by_id,
+            "use_credit": self.use_credit,
         }
 
 
@@ -429,8 +443,11 @@ def post_sale(actor: User, data: SaleInput, idempotency_key: str, now=None) -> P
         if (credit_part or bank_part) and customer is None:
             raise InvalidDocument("الآجل والتحويل المعلّق يحتاجان عميلاً معروفاً")
         if customer is not None:
-            # المعلّق يُعامل ديناً حتى يُؤكَّد
-            credit_info = _check_credit(customer, credit_part + bank_part, approver)
+            # المعلّق يُعامل ديناً حتى يُؤكَّد؛ الرصيد المقدم المطبَّق يخفّض ما سيُضاف
+            offset = min(credit_ledger.available(customer.id), total) if data.use_credit else 0
+            credit_info = _check_credit(
+                customer, max(credit_part + bank_part - offset, 0), approver
+            )
 
         # قفل البيع على أصناف جلسة جرد مفتوحة (أمر العمل 6.2)
         locked = set(
@@ -553,9 +570,28 @@ def post_sale(actor: User, data: SaleInput, idempotency_key: str, now=None) -> P
                     payment.receipt = receipt
                     payment.save(update_fields=["receipt"])
 
+        credit_used = 0
+        if customer is not None and data.use_credit and entry is not None and entry.remaining > 0:
+            avail = credit_ledger.available(customer.id)
+            if avail > 0:
+                receipt = _new_receipt(
+                    customer=customer,
+                    kind=ReceiptKind.CREDIT_APPLIED,
+                    method=ReceiptMethod.CREDIT,
+                    amount=min(avail, entry.remaining),
+                    actor=actor,
+                    now=now,
+                    source_type="sale",
+                    source_id=sale.id,
+                )
+                credit_used = credit_ledger.consume(
+                    customer.id, receipt, receipt.amount, next_sequence
+                )
+                allocation.allocate_to_entry(receipt, entry, credit_used, next_sequence)
         if customer is not None:
             _refresh_customer(customer)
         result = {
+            "credit_used": credit_used,
             "number": sale.number,
             "total": total,
             "cash": cash_part,
@@ -880,8 +916,14 @@ def reverse_receipt(
         orig = CustomerReceipt.objects.select_related("customer").get(pk=receipt_id)
         if orig.status != DocumentStatus.POSTED or orig.reversal_of_id is not None:
             raise AlreadyReversed("السند معكوس أو ليس معتمداً")
-        if orig.kind != ReceiptKind.COLLECTION:
-            raise InvalidDocument("سندات الدفع مع الفاتورة تُعكس بعكس الفاتورة")
+        if orig.kind not in (
+            ReceiptKind.COLLECTION,
+            ReceiptKind.CREDIT_APPLIED,
+            ReceiptKind.WRITE_OFF,
+        ):
+            raise InvalidDocument("هذا النوع من السندات يُعكس بعكس مستنده الأصلي")
+        if orig.kind == ReceiptKind.WRITE_OFF:
+            _require_perm(actor, "debt.waive", "عكس إعفاء")
         for credit in orig.credits.all():
             if credit.remaining != credit.amount:
                 raise InvalidDocument("استُهلك جزء من الرصيد المقدم لهذا السند؛ لا يُعكس")
@@ -911,6 +953,13 @@ def reverse_receipt(
         for credit in orig.credits.all():
             credit.remaining = 0
             credit.save(update_fields=["remaining"])
+        # سند تطبيق رصيد: إعادة ما استُهلك إلى أرصدته
+        for use in orig.credit_uses.select_related("credit"):
+            use.credit.remaining += use.amount
+            use.credit.save(update_fields=["remaining"])
+            CustomerCreditUse.objects.create(
+                credit=use.credit, receipt=rev, amount=-use.amount, sequence=next_sequence()
+            )
         if shift is not None:
             _cash_movement(shift, CashKind.REFUND, -orig.amount, "receipt", rev.id, actor)
         orig.status = DocumentStatus.REVERSED
@@ -1334,3 +1383,420 @@ def post_inventory_count(actor: User, count_id, idempotency_key: str, now=None) 
         return count.id, result
 
     return run_idempotent(idempotency_key, "post_inventory_count", payload, do)
+
+
+# ---------- المرحلة 4أ: الرصيد المقدم، الإعفاء، الأرصدة الافتتاحية، المرتجعات ----------
+
+
+def apply_customer_credit(
+    actor: User,
+    customer_id,
+    idempotency_key: str,
+    *,
+    amount: int | None = None,
+    manual_allocations: list[tuple] | None = None,
+    now=None,
+) -> PostResult:
+    """يسدّد ديون العميل من رصيده المقدم (سند `credit_applied`). لا نقد ولا درج."""
+    _require_perm(actor, "credit.apply", "تطبيق رصيد مقدم")
+    if manual_allocations:
+        _require_perm(actor, "receipt.manual_allocation", "تخصيص يدوي")
+    now = _now(now)
+    payload = {
+        "customer_id": str(customer_id),
+        "amount": amount,
+        "manual": [(str(e), a) for e, a in (manual_allocations or [])],
+    }
+
+    def do():
+        customer = Customer.objects.get(pk=customer_id)
+        avail = credit_ledger.available(customer.id)
+        debt = compute_position(customer.id).receivable
+        wanted = amount if amount is not None else min(avail, max(debt, 0))
+        check_amount(wanted, name="amount")
+        if wanted == 0:
+            raise InvalidDocument("لا رصيد مقدم أو لا دين لتطبيقه عليه", available=avail, debt=debt)
+        if wanted > avail:
+            raise InvalidDocument("المبلغ يتجاوز الرصيد المقدم", available=avail)
+        receipt = _new_receipt(
+            customer=customer,
+            kind=ReceiptKind.CREDIT_APPLIED,
+            method=ReceiptMethod.CREDIT,
+            amount=wanted,
+            actor=actor,
+            now=now,
+        )
+        used = credit_ledger.consume(customer.id, receipt, wanted, next_sequence)
+        remaining = used
+        if manual_allocations:
+            for entry_id, alloc_amount in manual_allocations:
+                entry = ReceivableEntry.objects.get(pk=entry_id, customer=customer)
+                if _is_reversed(entry):
+                    raise InvalidDocument("لا تخصيص على قيد معكوس")
+                allocation.allocate_to_entry(receipt, entry, alloc_amount, next_sequence)
+                remaining -= alloc_amount
+            if remaining < 0:
+                raise InvalidDocument("التخصيصات تتجاوز المبلغ")
+        if remaining:
+            _, remaining = allocation.allocate_fifo(receipt, remaining, next_sequence)
+        if remaining:
+            raise InvalidDocument("المبلغ أكبر من الدين المفتوح", unallocated=remaining)
+        _refresh_customer(customer)
+        result = {
+            "number": receipt.number,
+            "applied": used,
+            "debt_after": customer.receivable_balance,
+            "credit_after": customer.credit_balance,
+        }
+        audit(actor, "credit.apply", "receipt", receipt.id, result)
+        return receipt.id, result
+
+    return run_idempotent(idempotency_key, "apply_credit", payload, do)
+
+
+def waive_debt(
+    actor: User,
+    customer_id,
+    amount: int,
+    reason: str,
+    idempotency_key: str,
+    *,
+    manual_allocations: list[tuple] | None = None,
+    now=None,
+) -> PostResult:
+    """إعفاء من دين: صلاحية مالك غير قابلة للتفويض، سبب إلزامي، لا يدخل الدرج ولا يُعدّ تحصيلاً."""
+    _require_perm(actor, "debt.waive", "إعفاء من دين")
+    check_amount(amount, name="amount")
+    if amount == 0:
+        raise InvalidDocument("مبلغ الإعفاء صفر")
+    if not reason.strip():
+        raise InvalidDocument("سبب الإعفاء إلزامي")
+    now = _now(now)
+    payload = {
+        "customer_id": str(customer_id),
+        "amount": amount,
+        "reason": reason,
+        "manual": [(str(e), a) for e, a in (manual_allocations or [])],
+    }
+
+    def do():
+        customer = Customer.objects.get(pk=customer_id)
+        receipt = _new_receipt(
+            customer=customer,
+            kind=ReceiptKind.WRITE_OFF,
+            method=ReceiptMethod.WAIVER,
+            amount=amount,
+            actor=actor,
+            now=now,
+            reason=reason,
+        )
+        remaining = amount
+        for entry_id, alloc_amount in manual_allocations or []:
+            entry = ReceivableEntry.objects.get(pk=entry_id, customer=customer)
+            allocation.allocate_to_entry(receipt, entry, alloc_amount, next_sequence)
+            remaining -= alloc_amount
+        if remaining < 0:
+            raise InvalidDocument("التخصيصات تتجاوز مبلغ الإعفاء")
+        if remaining:
+            _, remaining = allocation.allocate_fifo(receipt, remaining, next_sequence)
+        if remaining:
+            raise InvalidDocument("الإعفاء أكبر من الدين المفتوح", unallocated=remaining)
+        _refresh_customer(customer)
+        result = {
+            "number": receipt.number,
+            "amount": amount,
+            "reason": reason,
+            "debt_after": customer.receivable_balance,
+        }
+        audit(actor, "debt.waive", "receipt", receipt.id, result)
+        return receipt.id, result
+
+    return run_idempotent(idempotency_key, "waive_debt", payload, do)
+
+
+def post_opening_balance(
+    actor: User,
+    idempotency_key: str,
+    *,
+    customer_id=None,
+    supplier_id=None,
+    amount: int,
+    as_of: dt.date,
+    due_date: dt.date | None = None,
+    note: str = "",
+    now=None,
+) -> PostResult:
+    """رصيد سابق من الدفتر الورقي: قيد مستحق فقط، لا مبيعات ولا مخزون. موافقة المالك."""
+    _require_perm(actor, "opening_balance.post", "رصيد افتتاحي")
+    check_amount(amount, name="amount")
+    if amount == 0:
+        raise InvalidDocument("المبلغ صفر")
+    if bool(customer_id) == bool(supplier_id):
+        raise InvalidDocument("حدد عميلاً أو مورداً (واحداً فقط)")
+    now = _now(now)
+    payload = {
+        "customer_id": str(customer_id) if customer_id else None,
+        "supplier_id": str(supplier_id) if supplier_id else None,
+        "amount": amount,
+        "as_of": as_of.isoformat(),
+        "due_date": due_date.isoformat() if due_date else None,
+    }
+
+    def do():
+        customer = Customer.objects.get(pk=customer_id) if customer_id else None
+        supplier = Supplier.objects.get(pk=supplier_id) if supplier_id else None
+        doc = OpeningBalance.objects.create(
+            number=next_number("OPN"),
+            status=DocumentStatus.POSTED,
+            sequence=next_sequence(),
+            run_id=runtime.RUN_ID,
+            created_by=actor,
+            posted_by=actor,
+            posted_at=now,
+            customer=customer,
+            supplier=supplier,
+            amount=amount,
+            as_of=as_of,
+            due_date=due_date,
+            note=note[:300],
+        )
+        if customer is not None:
+            ReceivableEntry.objects.create(
+                customer=customer,
+                sequence=next_sequence(),
+                run_id=runtime.RUN_ID,
+                kind=EntryKind.OPENING_BALANCE,
+                amount=amount,
+                remaining=amount,
+                due_date=due_date or as_of,
+                source_type="opening_balance",
+                source_id=doc.id,
+            )
+            _refresh_customer(customer)
+            after = customer.receivable_balance
+        else:
+            payables.add_entry(
+                supplier,
+                "opening_balance",
+                amount,
+                due_date or as_of,
+                "opening_balance",
+                doc.id,
+                next_sequence(),
+            )
+            _refresh_supplier(supplier)
+            after = supplier.payable_balance
+        result = {"number": doc.number, "amount": amount, "balance_after": after}
+        audit(actor, "opening_balance.post", "opening_balance", doc.id, result)
+        return doc.id, result
+
+    return run_idempotent(idempotency_key, "opening_balance", payload, do)
+
+
+@dataclass(frozen=True)
+class ReturnLineInput:
+    sale_line_id: str
+    qty_milli: int  # بوحدة البيع الأصلية
+
+
+@dataclass(frozen=True)
+class ReturnInput:
+    sale_id: str
+    lines: list[ReturnLineInput]
+    reason: str
+    reduce_debt: int = 0  # حتى المتبقي غير المسدَّد من قيد الفاتورة
+    cash_refund: int = 0  # للجزء المسدَّد فقط؛ يحتاج وردية مفتوحة
+    customer_credit: int = 0  # للجزء المسدَّد: رصيد مقدم
+    shift_id: str | None = None
+
+    def payload(self) -> dict:
+        return {
+            "sale_id": self.sale_id,
+            "lines": [ln.__dict__ for ln in self.lines],
+            "reason": self.reason,
+            "reduce_debt": self.reduce_debt,
+            "cash_refund": self.cash_refund,
+            "customer_credit": self.customer_credit,
+            "shift_id": self.shift_id,
+        }
+
+
+def post_sales_return(actor: User, data: ReturnInput, idempotency_key: str, now=None) -> PostResult:
+    """مرتجع بيع: المخزون يعود بتكلفة البند، والتسوية بثلاثة أجزاء مجموعها قيمة المرتجع.
+
+    لا نقد يخرج مقابل بضاعة لم تُسدَّد: الرد النقدي والرصيد المقدم من الجزء المسدَّد فقط.
+    """
+    _require_perm(actor, "sale.return", "مرتجع")
+    if not data.reason.strip():
+        raise InvalidDocument("سبب المرتجع إلزامي")
+    for part, name in (
+        (data.reduce_debt, "reduce_debt"),
+        (data.cash_refund, "cash_refund"),
+        (data.customer_credit, "customer_credit"),
+    ):
+        check_amount(part, name=name)
+    if not data.lines:
+        raise InvalidDocument("المرتجع بلا بنود")
+    now = _now(now)
+
+    def do():
+        sale = Sale.objects.select_related("customer").get(pk=data.sale_id)
+        if sale.status != DocumentStatus.POSTED or sale.reversal_of_id is not None:
+            raise InvalidDocument("المرتجع من فاتورة معتمدة غير معكوسة فقط")
+        shift = _open_shift(data.shift_id) if data.shift_id else None
+        total = 0
+        prepared = []
+        for item in data.lines:
+            line = SaleLine.objects.select_related("product").get(pk=item.sale_line_id, sale=sale)
+            check_milli(item.qty_milli)
+            returned = (
+                SalesReturnLine.objects.filter(
+                    sale_line=line, sales_return__status=DocumentStatus.POSTED
+                ).aggregate(s=Sum("qty_milli"))["s"]
+                or 0
+            )
+            left = line.qty_milli - returned
+            if item.qty_milli <= 0 or item.qty_milli > left:
+                raise InvalidDocument(
+                    f"{line.product.name_ar}: الكمية القابلة للرد {left / MILLI:g}", available=left
+                )
+            if not line.product.is_weighed and item.qty_milli % MILLI:
+                raise InvalidDocument(f"{line.product.name_ar}: كمية صحيحة فقط")
+            # قيمة المرتجع بنسبة الكمية من صافي البند (السعر التاريخي بعد خصمه)، تقريب نصف لأعلى
+            amount = round_to_pound(Decimal(line.total) * item.qty_milli / line.qty_milli)
+            base_qty = item.qty_milli * line.unit_factor_milli // MILLI
+            prepared.append((line, item.qty_milli, base_qty, amount))
+            total += amount
+        if total <= 0:
+            raise InvalidDocument("قيمة المرتجع صفر")
+        if data.reduce_debt + data.cash_refund + data.customer_credit != total:
+            raise InvalidDocument("أجزاء التسوية لا تساوي قيمة المرتجع", total=total)
+
+        entry = None
+        unpaid = 0
+        if sale.customer_id:
+            entry = ReceivableEntry.objects.filter(
+                source_type="sale", source_id=sale.id, kind=EntryKind.SALE
+            ).first()
+            unpaid = entry.remaining if entry is not None else 0
+        if data.reduce_debt > unpaid:
+            raise InvalidDocument(
+                "تخفيض الدين يتجاوز المتبقي غير المسدَّد من الفاتورة", unpaid=unpaid
+            )
+        # ما سُدِّد فعلاً من الفاتورة: تخصيصات سندات الدفع فقط (لا إشعارات دائنة ولا إعفاءات)،
+        # ناقص ما رُدّ منه نقداً أو رصيداً في مرتجعات سابقة
+        if entry is not None:
+            paid_total = (
+                ReceiptAllocation.objects.filter(
+                    entry=entry,
+                    receipt__kind__in=(
+                        ReceiptKind.SALE_PAYMENT,
+                        ReceiptKind.COLLECTION,
+                        ReceiptKind.BANK_CONFIRMATION,
+                        ReceiptKind.CREDIT_APPLIED,
+                    ),
+                ).aggregate(s=Sum("amount"))["s"]
+                or 0
+            )
+        else:
+            paid_total = sale.total
+        already_refunded = (
+            SalesReturn.objects.filter(sale=sale, status=DocumentStatus.POSTED).aggregate(
+                s=Sum("cash_refund") + Sum("customer_credit")
+            )["s"]
+            or 0
+        )
+        paid_part = max(paid_total - already_refunded, 0)
+        if data.cash_refund + data.customer_credit > paid_part:
+            raise InvalidDocument("لا نقد ولا رصيد يخرج مقابل بضاعة لم تُسدَّد", paid=paid_part)
+        if data.cash_refund and shift is None:
+            raise ShiftError("الرد النقدي يحتاج وردية مفتوحة")
+        if (data.reduce_debt or data.customer_credit) and sale.customer_id is None:
+            raise InvalidDocument("تخفيض الدين والرصيد المقدم يحتاجان عميلاً")
+
+        ret = SalesReturn.objects.create(
+            number=next_number("RET"),
+            status=DocumentStatus.POSTED,
+            sequence=next_sequence(),
+            run_id=runtime.RUN_ID,
+            created_by=actor,
+            posted_by=actor,
+            posted_at=now,
+            sale=sale,
+            shift=shift,
+            reason=data.reason[:200],
+            total=total,
+            reduce_debt=data.reduce_debt,
+            cash_refund=data.cash_refund,
+            customer_credit=data.customer_credit,
+        )
+        for line, qty_milli, base_qty, amount in prepared:
+            SalesReturnLine.objects.create(
+                sales_return=ret,
+                sale_line=line,
+                qty_milli=qty_milli,
+                base_qty_milli=base_qty,
+                amount=amount,
+                cost_milli=line.cost_milli,
+            )
+            bal = _balance(line.product)
+            new = costing.receive(
+                costing.Balance(bal.qty_milli, bal.avg_cost_milli), base_qty, line.cost_milli
+            )
+            bal.qty_milli, bal.avg_cost_milli = new.qty_milli, new.avg_cost_milli
+            bal.save()
+            StockMovement.objects.create(
+                sequence=next_sequence(),
+                run_id=runtime.RUN_ID,
+                product=line.product,
+                qty_milli=base_qty,
+                cost_milli=line.cost_milli,
+                kind=MovementKind.SALE_RETURN,
+                document_type="sales_return",
+                document_id=ret.id,
+                created_by=actor,
+            )
+        if data.reduce_debt:
+            note = _new_receipt(
+                customer=sale.customer,
+                kind=ReceiptKind.RETURN_CREDIT_NOTE,
+                method=ReceiptMethod.CREDIT_NOTE,
+                amount=data.reduce_debt,
+                actor=actor,
+                now=now,
+                source_type="sales_return",
+                source_id=ret.id,
+            )
+            allocation.allocate_to_entry(note, entry, data.reduce_debt, next_sequence)
+        if data.customer_credit:
+            rc = _new_receipt(
+                customer=sale.customer,
+                kind=ReceiptKind.RETURN_CREDIT,
+                method=ReceiptMethod.CREDIT_NOTE,
+                amount=data.customer_credit,
+                actor=actor,
+                now=now,
+                source_type="sales_return",
+                source_id=ret.id,
+            )
+            CustomerCredit.objects.create(
+                customer=sale.customer,
+                receipt=rc,
+                amount=data.customer_credit,
+                remaining=data.customer_credit,
+            )
+        if data.cash_refund:
+            _cash_movement(shift, CashKind.REFUND, -data.cash_refund, "sales_return", ret.id, actor)
+        if sale.customer_id:
+            _refresh_customer(sale.customer)
+        result = {
+            "number": ret.number,
+            "total": total,
+            "reduce_debt": data.reduce_debt,
+            "cash_refund": data.cash_refund,
+            "customer_credit": data.customer_credit,
+        }
+        audit(actor, "sale.return", "sales_return", ret.id, {**result, "reason": data.reason})
+        return ret.id, result
+
+    return run_idempotent(idempotency_key, "sales_return", data.payload(), do)

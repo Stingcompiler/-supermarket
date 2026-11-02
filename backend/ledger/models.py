@@ -42,11 +42,18 @@ class ReceiptKind(models.TextChoices):
     SALE_PAYMENT = "sale_payment", "دفع مع الفاتورة"
     COLLECTION = "collection", "تحصيل دين"
     BANK_CONFIRMATION = "bank_confirmation", "تأكيد تحويل"
+    CREDIT_APPLIED = "credit_applied", "تطبيق رصيد مقدم"
+    WRITE_OFF = "write_off", "إعفاء"
+    RETURN_CREDIT_NOTE = "return_credit_note", "إشعار دائن من مرتجع"
+    RETURN_CREDIT = "return_credit", "رصيد مقدم من مرتجع"
 
 
 class ReceiptMethod(models.TextChoices):
     CASH = "cash", "نقد"
     BANK = "bank", "بنكك"
+    CREDIT = "credit", "رصيد مقدم"
+    WAIVER = "waiver", "إعفاء"
+    CREDIT_NOTE = "credit_note", "إشعار دائن"
 
 
 class CustomerReceipt(Document):
@@ -54,7 +61,7 @@ class CustomerReceipt(Document):
         "parties.Customer", on_delete=models.PROTECT, related_name="receipts"
     )
     kind = models.CharField(max_length=20, choices=ReceiptKind.choices)
-    method = models.CharField(max_length=8, choices=ReceiptMethod.choices)
+    method = models.CharField(max_length=12, choices=ReceiptMethod.choices)
     amount = models.BigIntegerField()  # سالب للسند العكسي
     reference = models.CharField(max_length=80, blank=True)
     received_by = models.CharField(max_length=80, blank=True)  # المستلم الفعلي
@@ -142,3 +149,45 @@ class PayableAllocation(UUIDModel):
     class Meta:
         db_table = "ledger_payable_allocation"
         ordering = ["sequence"]
+
+
+class CustomerCreditUse(UUIDModel):
+    """استهلاك جزء من رصيد مقدم في سند `credit_applied` (أو عكسه بقيمة سالبة)."""
+
+    credit = models.ForeignKey(CustomerCredit, on_delete=models.PROTECT, related_name="uses")
+    receipt = models.ForeignKey(
+        CustomerReceipt, on_delete=models.PROTECT, related_name="credit_uses"
+    )
+    amount = models.BigIntegerField()
+    sequence = models.BigIntegerField(db_index=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = "ledger_customer_credit_use"
+        ordering = ["sequence"]
+
+
+class OpeningBalance(Document):
+    """رصيد سابق من الدفتر الورقي لعميل أو مورد؛ لا مبيعات ولا مخزون. موافقة المالك."""
+
+    customer = models.ForeignKey(
+        "parties.Customer",
+        null=True,
+        blank=True,
+        on_delete=models.PROTECT,
+        related_name="opening_balances",
+    )
+    supplier = models.ForeignKey(
+        "parties.Supplier",
+        null=True,
+        blank=True,
+        on_delete=models.PROTECT,
+        related_name="opening_balances",
+    )
+    amount = models.BigIntegerField()
+    as_of = models.DateField()  # تاريخ البدء
+    due_date = models.DateField(null=True, blank=True)  # إن غاب تبدأ الأعمار من تاريخ البدء
+    note = models.CharField(max_length=300, blank=True)
+
+    class Meta(Document.Meta):
+        db_table = "ledger_opening_balance"

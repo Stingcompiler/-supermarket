@@ -791,5 +791,19 @@
   "identity.receiptLanguage": "لغة الإيصال المطبوع",
   "identity.preview": "معاينة",
   "identity.saved": "حُفظت الهوية.",
-  "identity.signatureNote": "التوقيع «مدعوم من ستينج سيستم» ثابت في التذييل وعلى الإيصال وخارج مساحة التخصيص."
+  "identity.signatureNote": "التوقيع «مدعوم من ستينج سيستم» ثابت في التذييل وعلى الإيصال وخارج مساحة التخصيص.",
+  "nav.reports": "التقارير",
+  "reports.title": "التقارير",
+  "reports.none": "لا تقارير متاحة",
+  "reports.noneBody": "لا تملك صلاحية أي تقرير. اطلبها من المالك.",
+  "reports.pick": "اختر تقريراً من القائمة.",
+  "reports.from": "من",
+  "reports.to": "إلى",
+  "reports.snapshot": "الأرصدة الآن (بلا فترة)",
+  "reports.run": "عرض",
+  "reports.print": "طباعة",
+  "reports.csv": "تصدير CSV",
+  "reports.generated": "أُنشئ",
+  "reports.empty": "لا بيانات في هذه الفترة",
+  "reports.total": "الإجمالي"
 }

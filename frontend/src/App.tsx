@@ -19,6 +19,7 @@ import { ProductDetailScreen } from "./screens/ProductDetailScreen";
 import { ProductsScreen } from "./screens/ProductsScreen";
 import { PurchaseEditor, PurchasesScreen } from "./screens/PurchasesScreen";
 import { ReaderOpenScreen } from "./screens/ReaderOpenScreen";
+import { ReportsScreen } from "./screens/ReportsScreen";
 import { RepriceScreen } from "./screens/RepriceScreen";
 import { SaleDetailScreen, SalesScreen } from "./screens/SalesScreen";
 import { RestoreWizard } from "./screens/RestoreWizard";
@@ -71,6 +72,8 @@ function AppRoutes() {
       <Route path="/sales" element={<SalesScreen />} />
       <Route path="/sales/:id" element={<SaleDetailScreen />} />
       <Route path="/reports/debts" element={<DebtReportsScreen />} />
+      <Route path="/reports" element={<ReportsScreen />} />
+      <Route path="/reports/:code" element={<ReportsScreen />} />
       <Route path="/customers" element={<CustomersScreen />} />
       <Route path="/customers/:id" element={<StatementScreen />} />
       <Route path="/products" element={<ProductsScreen />} />

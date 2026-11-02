@@ -204,6 +204,8 @@ class JsApi:
 def run_window(lock: InstanceLock, watch: Stopwatch) -> int:
     import webview
 
+    # تصدير CSV للتقارير يُنزَّل كملف عبر نافذة الحفظ في النظام
+    webview.settings["ALLOW_DOWNLOADS"] = True
     api = JsApi()
     window = webview.create_window(
         PRODUCT_NAME,

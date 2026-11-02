@@ -1397,3 +1397,45 @@ input.search {
   object-fit: contain;
   border-radius: var(--radius-card);
 }
+
+/* ---------- التقارير ---------- */
+
+.report-list {
+  display: grid;
+  gap: var(--space-3);
+  align-content: start;
+}
+.report-link {
+  text-align: start;
+  background: none;
+  border: none;
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius-control);
+  color: var(--text-primary);
+  font: inherit;
+  cursor: pointer;
+}
+.report-link[data-active="true"] {
+  background: var(--primary-soft);
+  color: var(--primary-ink);
+  font-weight: 600;
+}
+.print-only {
+  display: none;
+}
+@media print {
+  .no-print,
+  .sidebar,
+  .topbar,
+  .reader-banner,
+  .blocking-banner {
+    display: none !important;
+  }
+  .print-only {
+    display: block;
+  }
+  .report-sheet {
+    border: none;
+    box-shadow: none;
+  }
+}

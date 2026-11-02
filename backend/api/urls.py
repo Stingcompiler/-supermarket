@@ -11,6 +11,7 @@ from . import views_drafts as D
 from . import views_identity as ID
 from . import views_import as I
 from . import views_posting3 as P3
+from . import views_reports as RP
 from . import views_store as S
 
 urlpatterns = [
@@ -60,6 +61,9 @@ urlpatterns = [
     path("receipts/<uuid:pk>/print/", DB.ReceiptPrintView.as_view()),
     path("sales-returns/<uuid:pk>/print/", DB.ReturnPrintView.as_view()),
     path("opening-balances/", DB.OpeningBalanceView.as_view()),
+    path("reports/", RP.ReportListView.as_view()),
+    path("reports/run/<str:code>/", RP.ReportRunView.as_view()),
+    path("reports/csv/<str:code>/", RP.ReportCsvView.as_view()),
     path("reports/aging/", DB.AgingReportView.as_view()),
     path("reports/collections/", DB.CollectionsReportView.as_view()),
     path("reports/credit-balances/", DB.CreditBalancesReportView.as_view()),

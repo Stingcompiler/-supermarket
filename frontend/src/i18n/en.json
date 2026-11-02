@@ -791,5 +791,19 @@
   "identity.receiptLanguage": "Printed receipt language",
   "identity.preview": "Preview",
   "identity.saved": "Identity saved.",
-  "identity.signatureNote": "The \"Powered by Sting Systems\" signature is fixed in the footer and on receipts, outside the customisable area."
+  "identity.signatureNote": "The \"Powered by Sting Systems\" signature is fixed in the footer and on receipts, outside the customisable area.",
+  "nav.reports": "Reports",
+  "reports.title": "Reports",
+  "reports.none": "No reports available",
+  "reports.noneBody": "You do not have permission for any report. Ask the owner.",
+  "reports.pick": "Choose a report from the list.",
+  "reports.from": "From",
+  "reports.to": "To",
+  "reports.snapshot": "Balances now (no period)",
+  "reports.run": "Show",
+  "reports.print": "Print",
+  "reports.csv": "Export CSV",
+  "reports.generated": "Generated",
+  "reports.empty": "No data in this period",
+  "reports.total": "Total"
 }

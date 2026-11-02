@@ -94,7 +94,10 @@ export function AppShell({
     },
     {
       label: "nav.section.sales",
-      items: [{ to: "/customers", label: "nav.customers", badge: overdue }],
+      items: [
+        { to: "/customers", label: "nav.customers", badge: overdue },
+        { to: "/reports", label: "nav.reports" },
+      ],
     },
     {
       label: "nav.section.stock",

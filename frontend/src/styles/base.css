@@ -1400,6 +1400,20 @@ input.search {
 
 /* ---------- التقارير ---------- */
 
+.report-layout {
+  display: grid;
+  grid-template-columns: minmax(180px, 240px) minmax(0, 1fr);
+  gap: var(--space-4);
+  align-items: start;
+}
+@media (max-width: 900px) {
+  .report-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+.report-main {
+  min-width: 0;
+}
 .report-list {
   display: grid;
   gap: var(--space-3);
@@ -1438,4 +1452,13 @@ input.search {
     border: none;
     box-shadow: none;
   }
+}
+
+.nowrap {
+  white-space: nowrap;
+}
+a.btn {
+  text-decoration: none;
+  display: inline-flex;
+  align-items: center;
 }

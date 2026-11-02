@@ -48,9 +48,9 @@ function Cell({ kind, value }: { kind: Column["kind"]; value: unknown }) {
       return <span className="ltr">{money(Number(value))}</span>;
     case "date":
       // تاريخ بلا وقت يأتي جاهزاً YYYY-MM-DD؛ لا تحويل منطقة زمنية
-      return <span className="ltr">{String(value)}</span>;
+      return <span className="ltr nowrap">{String(value)}</span>;
     case "datetime":
-      return <span className="ltr">{dateTime(String(value))}</span>;
+      return <span className="ltr nowrap">{dateTime(String(value))}</span>;
     default:
       return <>{String(value)}</>;
   }
@@ -109,8 +109,8 @@ export function ReportsScreen() {
 
   return (
     <AppShell title={result?.title ?? current?.title ?? t("reports.title")}>
-      <div className="split">
-        <nav className="card split-side report-list no-print" aria-label={t("reports.title")}>
+      <div className="report-layout">
+        <nav className="card report-list no-print" aria-label={t("reports.title")}>
           {groups.length === 0 && list && (
             <EmptyState title={t("reports.none")} body={t("reports.noneBody")} />
           )}
@@ -134,7 +134,7 @@ export function ReportsScreen() {
             </div>
           ))}
         </nav>
-        <section className="split-main stack">
+        <section className="report-main stack">
           {!code && <p className="hint">{t("reports.pick")}</p>}
           {current && (
             <div className="card row no-print">

@@ -8,7 +8,7 @@ import { dateTime } from "../format";
 import { get } from "../http";
 import { t } from "../i18n";
 import { IdentityCard, usePublicIdentity } from "../identity";
-import { canSell, useSession } from "../session";
+import { canSell, isSupervisor, useSession } from "../session";
 import type { ShiftPreview } from "../types";
 import { ProductForm } from "./ProductForm";
 
@@ -31,6 +31,12 @@ export function DashboardScreen() {
   const navigate = useNavigate();
   const { user, readOnly } = useSession();
   const identity = usePublicIdentity();
+  const [licensed, setLicensed] = useState(true);
+  useEffect(() => {
+    get<{ licensed: boolean }>("/api/license/")
+      .then((l) => setLicensed(l.licensed !== false))
+      .catch(() => undefined);
+  }, []);
   const [d, setD] = useState<Dashboard | null>(null);
   const [adding, setAdding] = useState(false);
   const load = useCallback(() => {
@@ -50,6 +56,7 @@ export function DashboardScreen() {
   return (
     <AppShell title={t("dash.title")}>
       {identity && <IdentityCard identity={identity} />}
+      {!licensed && isSupervisor(user) && <Alert tone="warning" title={t("dash.unlicensed")} />}
       {d.backup_overdue && (
         <Alert
           tone="warning"

@@ -119,6 +119,7 @@ export function AppShell({
         { to: "/system", label: "nav.system", show: isSupervisor(user) },
         { to: "/settings/sounds", label: "nav.sounds", show: can(user, "settings.identity") },
         { to: "/settings/identity", label: "nav.identity", show: isSupervisor(user) },
+        { to: "/settings/license", label: "nav.license", show: isSupervisor(user) },
         { to: "/settings/preferences", label: "nav.preferences" },
       ],
     },

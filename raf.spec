@@ -16,6 +16,8 @@ datas = [
     (str(ROOT / "backend" / "printing" / "fonts"), "backend/printing/fonts"),
     (str(ROOT / "backend" / "backup" / "bip39-english.txt"), "backend/backup"),
     (str(ROOT / "backend" / "alerts" / "sounds"), "backend/alerts/sounds"),
+    (str(ROOT / "backend" / "licensing" / "public_key.txt"), "backend/licensing"),
+    (str(ROOT / "backend" / "core" / "locale"), "backend/core/locale"),
 ]
 datas += collect_data_files("django", includes=["**/locale/ar/**", "**/locale/en/**"])
 datas += collect_data_files("rest_framework", includes=["**/locale/ar/**", "**/locale/en/**"])

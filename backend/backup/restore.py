@@ -27,9 +27,11 @@ from backend.platform import paths
 from . import crypto
 from .errors import BackupError, CorruptArchiveError
 from .manifest import Manifest
-from .snapshot import check_integrity, snapshot_database
+from .snapshot import check_integrity, read_last_sequence, snapshot_database
 
 MAX_DECOMPRESSED = 4 * 1024**3
+SPACE_MARGIN = 64 * 1024**2
+disk_usage = shutil.disk_usage  # يُستبدل في الاختبارات
 ALLOWED_TOP = ("store.db", "settings.json")
 MEDIA_PREFIX = "media/"
 
@@ -66,6 +68,27 @@ def inspect(archive: Path) -> Manifest:
 
 def key_from_phrase(manifest: Manifest, phrase: str) -> bytes:
     return crypto.derive_key(phrase, bytes.fromhex(manifest.kdf["salt"]), manifest.kdf)
+
+
+def required_space(manifest: Manifest) -> int:
+    """الحمولة المشفّرة في الذاكرة + الملفات المفكوكة في المرحلي + نسختها عند التبديل + هامش."""
+    return (
+        manifest.payload_size
+        + 2 * sum(int(f.get("size", 0)) for f in manifest.files)
+        + SPACE_MARGIN
+    )
+
+
+def check_space(target_dir: Path, manifest: Manifest) -> None:
+    target_dir = Path(target_dir)
+    probe = target_dir if target_dir.exists() else target_dir.parent
+    free = disk_usage(probe).free
+    need = required_space(manifest)
+    if free < need:
+        raise BackupError(
+            f"المساحة الحرة غير كافية للاستعادة: متاح {free // 1024**2} م.ب، "
+            f"مطلوب نحو {need // 1024**2} م.ب"
+        )
 
 
 def _safe_member(member: tarfile.TarInfo) -> str:
@@ -108,6 +131,14 @@ def extract(archive: Path, key: bytes, staging: Path) -> Extracted:
     if staging.exists():
         shutil.rmtree(staging)
     staging.mkdir(parents=True)
+    try:
+        return _extract_members(plain, manifest, staging)
+    except BaseException:
+        shutil.rmtree(staging, ignore_errors=True)  # لا يبقى فك جزئي لأرشيف مرفوض
+        raise
+
+
+def _extract_members(plain: bytes, manifest: Manifest, staging: Path) -> Extracted:
     expected = {f["path"]: f for f in manifest.files}
     seen: set[str] = set()
     try:
@@ -134,6 +165,8 @@ def extract(archive: Path, key: bytes, staging: Path) -> Extracted:
         raise CorruptArchiveError(f"ملفات ناقصة في النسخة: {sorted(missing) or ['store.db']}")
     db_path = staging / "store.db"
     check_integrity(db_path)
+    if read_last_sequence(db_path) != manifest.last_sequence:
+        raise CorruptArchiveError("آخر تسلسل في القاعدة لا يطابق manifest؛ النسخة غير متسقة")
     settings_path = staging / "settings.json"
     media_dir = staging / "media"
     return Extracted(
@@ -159,8 +192,10 @@ def restore_to(
     """يستعيد النسخة إلى مجلد بيانات هدف (يُنشأ إن لزم). لا يلمس القاعدة الحية."""
     target_dir = Path(target_dir)
     staging = Path(staging) if staging else target_dir / ".restore-staging"
+    manifest = inspect(archive)
+    _check_schema(manifest)
+    check_space(target_dir, manifest)
     ex = extract(archive, key, staging)
-    _check_schema(ex.manifest)
     target_dir.mkdir(parents=True, exist_ok=True)
     db = target_dir / "store.db"
     for leftover in (Path(str(db) + "-wal"), Path(str(db) + "-shm")):
@@ -177,8 +212,23 @@ def restore_to(
     return ex.manifest
 
 
+def _move_aside(src: Path, aside_dir: Path, name: str) -> Path | None:
+    """ينقل ملفاً/مجلداً حالياً إلى مجلد جانبي بنفس الحجم (إعادة تسمية) ليُرجَع عند الفشل."""
+    if not src.exists():
+        return None
+    dest = aside_dir / name
+    shutil.move(str(src), str(dest))
+    return dest
+
+
 def restore_live(archive: Path, key: bytes, performed_by=None):
-    """يستبدل قاعدة التشغيل بعد نسخة أمان. بعدها يجب إعادة تشغيل التطبيق (run_id جديد)."""
+    """يستبدل قاعدة التشغيل بعد نسخة أمان، بتبديل منضبط يُرجَع عنه بالكامل عند أي فشل.
+
+    الترتيب (أمر العمل 7.3): فحص الحزمة والإصدار والمساحة → فك مرحلي مع كل الفحوص (قبل أي
+    مساس بالحي) → إيقاف الكتابة وإغلاق الاتصالات → نسخة أمان مُتحقَّق منها → تنحية الحالة
+    الحالية جانباً (إعادة تسمية) → وضع الجديدة → RestoreEvent. أي فشل بعد إيقاف الكتابة يُعيد
+    القاعدة والإعدادات والوسائط السابقة ويستأنف الكتابة. بعد النجاح يجب إعادة التشغيل (run_id جديد).
+    """
     from django.db import connections
 
     from .models import RestoreEvent
@@ -186,34 +236,63 @@ def restore_live(archive: Path, key: bytes, performed_by=None):
     data_dir = paths.data_dir()
     manifest = inspect(archive)
     _check_schema(manifest)
+    check_space(data_dir, manifest)
     staging = data_dir / ".restore-staging"
     ex = extract(archive, key, staging)  # يفشل هنا قبل أي مساس بالقاعدة الحية
 
     stamp = timezone.now().strftime("%Y%m%d-%H%M%S")
     safety = paths.backups_dir() / f"safety-before-restore-{stamp}.db"
+    aside = data_dir / f".restore-previous-{stamp}"
     previous_run = runtime.RUN_ID
+    live_db = paths.db_path()
+    wal_shm = (Path(str(live_db) + "-wal"), Path(str(live_db) + "-shm"))
+
     runtime.stop_accepting_writes()
     connections.close_all()
-    live_db = paths.db_path()
     try:
         if live_db.exists():
-            snapshot_database(live_db, safety)
+            snapshot_database(live_db, safety)  # تفحص سلامة نسخة الأمان قبل المتابعة
+    except Exception as exc:
+        shutil.rmtree(staging, ignore_errors=True)
+        runtime.resume_writes()
+        raise BackupError(f"تعذّر أخذ نسخة أمان من الحالة الحالية؛ لم تُمس القاعدة: {exc}") from exc
+
+    media_target = data_dir / "media"  # دون إنشاء تلقائي؛ paths.media_dir() ينشئ المجلد
+    moved: dict[str, Path | None] = {}
+    try:
+        aside.mkdir(parents=True, exist_ok=True)
+        moved["db"] = _move_aside(live_db, aside, "store.db")
+        for leftover in wal_shm:
+            leftover.unlink(missing_ok=True)  # لا يُطبَّق سجل WAL قديم على القاعدة الجديدة
+        moved["settings"] = _move_aside(data_dir / "settings.json", aside, "settings.json")
+        moved["media"] = _move_aside(media_target, aside, "media")
         os.replace(ex.db_path, live_db)
-        for leftover in (Path(str(live_db) + "-wal"), Path(str(live_db) + "-shm")):
-            leftover.unlink(missing_ok=True)
         if ex.settings_path:
             os.replace(ex.settings_path, data_dir / "settings.json")
         if ex.media_dir:
-            media = paths.media_dir()
-            shutil.rmtree(media, ignore_errors=True)
-            shutil.move(str(ex.media_dir), str(media))
+            shutil.move(str(ex.media_dir), str(media_target))
     except Exception as exc:
-        if safety.exists():
-            shutil.copyfile(safety, live_db)  # رجوع إلى الحالة السابقة
+        # رجوع كامل: القاعدة والإعدادات والوسائط السابقة
+        for leftover in wal_shm:
+            leftover.unlink(missing_ok=True)
+        for name, src in (("media", media_target), ("settings", data_dir / "settings.json")):
+            if src.is_dir():
+                shutil.rmtree(src, ignore_errors=True)
+            elif src.exists():
+                src.unlink()
+            if moved.get(name):
+                shutil.move(str(moved[name]), str(src))
+        if moved.get("db"):
+            live_db.unlink(missing_ok=True)
+            shutil.move(str(moved["db"]), str(live_db))
+        elif safety.exists():
+            shutil.copyfile(safety, live_db)
         shutil.rmtree(staging, ignore_errors=True)
+        shutil.rmtree(aside, ignore_errors=True)
         runtime.resume_writes()
-        raise BackupError(f"فشلت الاستعادة وأُعيدت القاعدة السابقة: {exc}") from exc
+        raise BackupError(f"فشلت الاستعادة وأُعيدت الحالة السابقة: {exc}") from exc
     shutil.rmtree(staging, ignore_errors=True)
+    shutil.rmtree(aside, ignore_errors=True)
     connections.close_all()
     event = RestoreEvent.objects.create(
         backup_id=manifest.backup_id,

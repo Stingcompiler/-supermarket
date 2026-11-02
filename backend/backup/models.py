@@ -45,6 +45,7 @@ class BackupArtifact(UUIDModel):
     schema_version = models.PositiveIntegerField()
     app_version = models.CharField(max_length=20)
     created_at = models.DateTimeField()
+    deleted_at = models.DateTimeField(null=True, blank=True)  # حذفتها سياسة الاحتفاظ
 
     class Meta:
         db_table = "backup_artifact"

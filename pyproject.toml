@@ -37,6 +37,10 @@ extend-exclude = ["frontend", "docs", "build", "dist", "**/migrations/*"]
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "B", "UP"]
 
+[tool.ruff.lint.per-file-ignores]
+# fixtures مستوردة من وحدة اختبار أخرى تُستعمل كمعاملات (pytest) لا كإعادة تعريف
+"tests/test_phase5_backup_gate.py" = ["F811"]
+
 [dependency-groups]
 dev = [
     "brotli==1.2.1",

@@ -9,7 +9,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from backend.accounts.models import RoleCode, User
-from backend.backup import archive, crypto, reader, restore
+from backend.backup import archive, crypto, reader, restore, retention
 from backend.backup.errors import BackupError, CorruptArchiveError, WrongKeyError
 from backend.backup.models import BackupArtifact, BackupJob, BackupTrigger, JobStatus
 from backend.core import dbswitch, runtime, store_settings
@@ -101,7 +101,9 @@ def run_backup(user, destination: str, trigger: str, phrase_text: str | None = N
         alerts.on_backup_job(BackupJob.objects.filter(started_by=user).first())
         raise
     alerts.on_backup_job(art.job)
-    return _job_json(art.job)
+    out = _job_json(art.job)
+    out["retention"] = retention.apply_after_backup(art)
+    return out
 
 
 def backup_after_shift_close(user) -> list[dict]:
@@ -131,7 +133,9 @@ class BackupStatusView(APIView):
 
     def get(self, request):
         store = Store.objects.first()
-        last = BackupArtifact.objects.order_by("-created_at").first()
+        last = (
+            BackupArtifact.objects.filter(deleted_at__isnull=True).order_by("-created_at").first()
+        )
         return Response(
             {
                 "device_key_present": bool(store and crypto.load_device_key(store.id)),

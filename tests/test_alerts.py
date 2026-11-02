@@ -291,7 +291,10 @@ def test_cashier_cannot_change_global_sound(world):
 def test_manager_imports_and_assigns_sound_with_fallback(world, tmp_path):
     c = world["manager_c"]
     r = _do(
-        c, "post", "/api/sounds/import/", {"name": "جرس", "data_base64": base64.b64encode(OGG).decode()}
+        c,
+        "post",
+        "/api/sounds/import/",
+        {"name": "جرس", "data_base64": base64.b64encode(OGG).decode()},
     )
     assert r.status_code == 201, r.json()
     asset = SoundAsset.objects.get(pk=r.json()["id"])

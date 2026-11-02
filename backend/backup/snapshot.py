@@ -23,7 +23,10 @@ def snapshot_database(src: Path, dest: Path) -> None:
 
 
 def check_integrity(path: Path) -> None:
-    conn = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+    try:
+        conn = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+    except sqlite3.Error as exc:
+        raise CorruptArchiveError(f"تعذر فتح القاعدة: {exc}") from exc
     try:
         result = conn.execute("PRAGMA integrity_check").fetchone()[0]
         if result != "ok":
@@ -31,6 +34,8 @@ def check_integrity(path: Path) -> None:
         fk = conn.execute("PRAGMA foreign_key_check").fetchall()
         if fk:
             raise CorruptArchiveError(f"مفاتيح أجنبية مكسورة: {len(fk)}")
+    except sqlite3.Error as exc:  # ملف ليس قاعدة أصلاً، أو تالف بما يمنع القراءة
+        raise CorruptArchiveError(f"الملف ليس قاعدة SQLite سليمة: {exc}") from exc
     finally:
         conn.close()
 
@@ -40,7 +45,7 @@ def read_last_sequence(path: Path) -> int:
     try:
         row = conn.execute("SELECT last FROM core_sequence WHERE scope='global'").fetchone()
         return int(row[0]) if row else 0
-    except sqlite3.OperationalError:
+    except sqlite3.Error:
         return 0
     finally:
         conn.close()

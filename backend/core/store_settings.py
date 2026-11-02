@@ -15,6 +15,7 @@ DEFAULTS = {
     "paper_mm": 80,
     "backup_volume_id": "",
     "backup_key_fingerprint": "",
+    "backup_retention": {"daily": 7, "weekly": 4, "monthly": 3},
     "language": "ar",
 }
 

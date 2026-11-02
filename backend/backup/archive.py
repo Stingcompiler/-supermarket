@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+import errno
 import hashlib
 import io
 import os
@@ -29,6 +30,25 @@ from .snapshot import read_last_sequence, snapshot_database
 
 MAX_PAYLOAD_BYTES = 2 * 1024**3
 EXTENSION = ".rafbackup"
+
+
+_OS_MESSAGES = {
+    errno.ENOSPC: "لا مساحة كافية على الوجهة",
+    errno.ENXIO: "انقطع الاتصال بالوسيط أثناء الكتابة (فُصلت الفلاشة؟)",
+    errno.ENODEV: "انقطع الاتصال بالوسيط أثناء الكتابة (فُصلت الفلاشة؟)",
+    errno.EIO: "خطأ قراءة/كتابة على الوسيط",
+    errno.ENOENT: "مجلد الوجهة لم يعد موجوداً (فُصلت الفلاشة؟)",
+    errno.EROFS: "الوسيط للقراءة فقط",
+    errno.EACCES: "لا صلاحية للكتابة على الوجهة",
+    errno.EPERM: "لا صلاحية للكتابة على الوجهة",
+}
+
+
+def describe_os_error(exc: OSError) -> str:
+    """سبب واضح بالعربية مع نص النظام الأصلي بين قوسين (للسجل ولمطابقة الرسائل)."""
+    known = _OS_MESSAGES.get(exc.errno or 0)
+    raw = exc.strerror or str(exc)
+    return f"{known} ({raw})" if known else f"خطأ في الوجهة: {raw}"
 
 
 def _sha256(data: bytes) -> str:
@@ -176,11 +196,20 @@ def create_backup(
         return artifact
     except Exception as exc:
         job.status = JobStatus.FAILED
-        job.error = str(exc)[:500]
+        job.error = (
+            describe_os_error(exc)
+            if isinstance(exc, OSError) and not isinstance(exc, BackupError)
+            else str(exc)
+        )[:500]
         job.finished_at = timezone.now()
         job.save(update_fields=["status", "error", "finished_at"])
         if tmp_target is not None:
-            Path(tmp_target).unlink(missing_ok=True)
+            try:
+                Path(tmp_target).unlink(missing_ok=True)
+            except OSError:
+                pass  # الوسيط نفسه اختفى؛ لا ملف جزئي يمكن تركه
         if isinstance(exc, BackupError):
             raise
+        if isinstance(exc, OSError):
+            raise BackupError(f"فشل إنشاء النسخة: {describe_os_error(exc)}") from exc
         raise BackupError(f"فشل إنشاء النسخة: {exc}") from exc

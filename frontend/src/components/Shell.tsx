@@ -3,7 +3,7 @@ import { NavLink, useNavigate } from "react-router-dom";
 import { dateTime } from "../format";
 import { get, post } from "../http";
 import { t, type MessageKey } from "../i18n";
-import { isSupervisor, useSession } from "../session";
+import { can, isSupervisor, useSession } from "../session";
 import { Button } from "./Button";
 import { Footer } from "./Footer";
 
@@ -79,13 +79,21 @@ export function AppShell({
       label: "nav.section.sales",
       items: [{ to: "/customers", label: "nav.customers", badge: overdue }],
     },
-    { label: "nav.section.stock", items: [{ to: "/products", label: "nav.products" }] },
+    {
+      label: "nav.section.stock",
+      items: [
+        { to: "/products", label: "nav.products" },
+        { to: "/purchases", label: "nav.purchases", show: can(user, "purchase.manage") },
+        { to: "/inventory", label: "nav.inventory", show: can(user, "inventory.count") },
+      ],
+    },
     {
       label: "nav.section.admin",
       items: [
         { to: "/shift", label: "nav.shift" },
         { to: "/backup", label: "nav.backup" },
         { to: "/staff", label: "nav.staff", show: isSupervisor(user) },
+        { to: "/audit", label: "nav.audit", show: can(user, "audit.view") },
         { to: "/system", label: "nav.system", show: isSupervisor(user) },
       ],
     },

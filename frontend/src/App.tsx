@@ -2,14 +2,17 @@ import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import { ConnectionGuard } from "./components/ConnectionGuard";
 import { PosterBackground } from "./components/ui";
 import { t } from "./i18n";
+import { AuditScreen } from "./screens/AuditScreen";
 import { BackupCenter } from "./screens/BackupCenter";
 import { CustomersScreen } from "./screens/CustomersScreen";
 import { DashboardScreen } from "./screens/DashboardScreen";
 import { ImportScreen } from "./screens/ImportScreen";
+import { InventoryScreen } from "./screens/InventoryScreen";
 import { LoginScreen } from "./screens/LoginScreen";
 import { PosScreen } from "./screens/pos/PosScreen";
 import { ProductDetailScreen } from "./screens/ProductDetailScreen";
 import { ProductsScreen } from "./screens/ProductsScreen";
+import { PurchaseEditor, PurchasesScreen } from "./screens/PurchasesScreen";
 import { ReaderOpenScreen } from "./screens/ReaderOpenScreen";
 import { RestoreWizard } from "./screens/RestoreWizard";
 import { SetupWizard } from "./screens/SetupWizard";
@@ -65,6 +68,10 @@ function AppRoutes() {
       <Route path="/backup" element={<BackupCenter />} />
       <Route path="/system" element={<SystemScreen />} />
       <Route path="/staff" element={<StaffScreen />} />
+      <Route path="/purchases" element={<PurchasesScreen />} />
+      <Route path="/purchases/:id" element={<PurchaseEditor />} />
+      <Route path="/inventory" element={<InventoryScreen />} />
+      <Route path="/audit" element={<AuditScreen />} />
       {!readOnly && <Route path="/reader/open" element={<ReaderOpenScreen />} />}
       {!readOnly && <Route path="/restore" element={<RestoreWizard />} />}
       <Route path="*" element={<Navigate to={home} replace />} />

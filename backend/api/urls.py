@@ -1,5 +1,6 @@
 from django.urls import path
 
+from . import views_audit as AU
 from . import views_auth as A
 from . import views_backup as B
 from . import views_catalog as C
@@ -45,6 +46,7 @@ urlpatterns = [
     path("sales/<uuid:pk>/print/", S.SalePrintView.as_view()),
     path("settings/printer/", S.PrinterSettingsView.as_view()),
     path("dashboard/", S.DashboardView.as_view()),
+    path("audit/", AU.AuditView.as_view()),
     path("suppliers/", D.SuppliersView.as_view()),
     path("suppliers/<uuid:pk>/", D.SupplierDetailView.as_view()),
     path("purchases/", D.PurchasesView.as_view()),

@@ -26,6 +26,7 @@ INSTALLED_APPS = [
     "backend.inventory",
     "backend.parties",
     "backend.sales",
+    "backend.purchases",
     "backend.cash",
     "backend.ledger",
     "backend.backup",

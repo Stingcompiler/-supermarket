@@ -23,3 +23,19 @@ class Customer(UUIDModel):
 
     def __str__(self) -> str:
         return self.name
+
+
+class Supplier(UUIDModel):
+    name = models.CharField(max_length=120)
+    phone = models.CharField(max_length=40, blank=True)
+    note = models.CharField(max_length=300, blank=True)
+    is_archived = models.BooleanField(default=False)
+    # مشتق من دفتر المورد (PayableEntry في 3أ)؛ يُعاد بناؤه بـrebuild_balances
+    payable_balance = models.BigIntegerField(default=0)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = "parties_supplier"
+
+    def __str__(self) -> str:
+        return self.name

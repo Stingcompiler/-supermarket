@@ -3,6 +3,7 @@ from django.urls import path
 from . import views_auth as A
 from . import views_backup as B
 from . import views_catalog as C
+from . import views_drafts as D
 from . import views_import as I
 from . import views_store as S
 
@@ -44,6 +45,15 @@ urlpatterns = [
     path("sales/<uuid:pk>/print/", S.SalePrintView.as_view()),
     path("settings/printer/", S.PrinterSettingsView.as_view()),
     path("dashboard/", S.DashboardView.as_view()),
+    path("suppliers/", D.SuppliersView.as_view()),
+    path("suppliers/<uuid:pk>/", D.SupplierDetailView.as_view()),
+    path("purchases/", D.PurchasesView.as_view()),
+    path("purchases/<uuid:pk>/", D.PurchaseDetailView.as_view()),
+    path("purchase-returns/", D.PurchaseReturnsView.as_view()),
+    path("inventory/counts/", D.CountsView.as_view()),
+    path("inventory/counts/<uuid:pk>/", D.CountDetailView.as_view()),
+    path("inventory/adjustments/", D.AdjustmentsView.as_view()),
+    path("inventory/adjustments/<uuid:pk>/", D.AdjustmentDetailView.as_view()),
     path("backup/status/", B.BackupStatusView.as_view()),
     path("backup/destinations/", B.DestinationsView.as_view()),
     path("backup/create/", B.CreateBackupView.as_view()),

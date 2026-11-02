@@ -184,14 +184,45 @@ def _setup_logging() -> None:
     log.propagate = False
 
 
-def _page(title: str, body: str) -> str:
-    # صفحة ما قبل الواجهة (تحميل/خطأ) بأسلوب البوستر؛ لا موارد خارجية.
+def _page(title: str, body: str, *, loading: bool = False) -> str:
+    """صفحة ما قبل الواجهة (تحميل/خطأ) بأسلوب البوستر (وثيقة التصميم 7.2) بلا موارد خارجية.
+
+    النص يُهرَّب دائماً: رسالة الخطأ قد تحوي أي محارف.
+    """
+    import html as _html
+
+    from backend.core.version import app_version
+
+    try:
+        version = f"v{app_version()}"
+    except OSError:
+        version = ""
+    bar = '<div class="track"><div class="bar"></div></div>' if loading else ""
     return f"""<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8">
-<style>html,body{{height:100%;margin:0}}body{{background:#0b0f14;color:#fff;
+<style>html,body{{height:100%;margin:0}}body{{background:#0b0f14;color:#fff;overflow:hidden;
 font-family:system-ui,sans-serif;display:flex;flex-direction:column;align-items:center;
-justify-content:center;gap:12px;text-align:center}}h1{{margin:0;font-size:28px}}
-p{{margin:0;color:#94a3b8}}footer{{position:fixed;bottom:12px;font-size:11px;color:#94a3b8}}
-</style></head><body><h1>{title}</h1><p>{body}</p><footer>{SIGNATURE_AR}</footer></body></html>"""
+justify-content:center;gap:14px;text-align:center;position:relative}}
+.glow{{position:fixed;width:520px;height:520px;inset-inline-start:-120px;top:-140px;
+background:radial-gradient(circle,#b4f03c 0%,transparent 62%);opacity:.18;filter:blur(40px)}}
+.word{{position:fixed;inset-inline-end:-40px;bottom:-120px;font-size:380px;font-weight:700;
+opacity:.05;filter:blur(3px);line-height:1}}
+h1{{margin:0;font-size:clamp(28px,5vw,48px);text-shadow:4px 4px 0 rgba(180,240,60,.35);z-index:1}}
+p{{margin:0;color:#94a3b8;max-width:560px;z-index:1;overflow-wrap:anywhere}}
+.c{{position:fixed;font-size:11px;color:#94a3b8;letter-spacing:.4px}}
+.ts{{top:12px;inset-inline-start:16px}}.te{{top:12px;inset-inline-end:16px}}
+.bs{{bottom:12px;inset-inline-start:16px}}.be{{bottom:12px;inset-inline-end:16px}}
+.track{{width:220px;height:6px;border-radius:3px;background:rgba(255,255,255,.08);
+overflow:hidden;position:relative;z-index:1}}
+.bar{{position:absolute;width:35%;height:100%;background:#b4f03c;border-radius:3px;
+animation:s 1.4s ease-in-out infinite}}@keyframes s{{from{{inset-inline-start:-35%}}
+to{{inset-inline-start:100%}}}}@media (prefers-reduced-motion:reduce){{.bar{{animation:none;
+width:100%;opacity:.4}}}}
+</style></head><body><div class="glow"></div><div class="word">رفّ</div>
+<h1>{_html.escape(title)}</h1><p>{_html.escape(body)}</p>{bar}
+<span class="c ts" dir="ltr">{_html.escape(version)}</span>
+<span class="c te" dir="ltr">RAF · STORE MANAGEMENT</span>
+<span class="c bs">يعمل دون إنترنت</span><span class="c be">{_html.escape(SIGNATURE_AR)}</span>
+</body></html>"""
 
 
 class JsApi:
@@ -219,7 +250,7 @@ def run_window(lock: InstanceLock, watch: Stopwatch) -> int:
     api = JsApi()
     window = webview.create_window(
         PRODUCT_NAME,
-        html=_page(PRODUCT_NAME, "جارٍ تجهيز بيانات المتجر…"),
+        html=_page(PRODUCT_NAME, "جارٍ تجهيز بيانات المتجر…", loading=True),
         width=1366,
         height=768,
         min_size=(1280, 720),

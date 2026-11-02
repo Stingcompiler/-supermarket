@@ -47,6 +47,7 @@
   /* العلامة (مواضع البوستر فقط) */
   --brand-accent: #b4f03c;
   --poster-bg: #0b0f14;
+  --poster-micro: #94a3b8; /* نص الأركان الدقيق؛ ثابت لأن البوستر داكن في الثيمين */
 
   /* الخط */
   --font-family: "IBM Plex Sans Arabic", system-ui, sans-serif;

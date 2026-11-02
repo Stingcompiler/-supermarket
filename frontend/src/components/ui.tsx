@@ -9,6 +9,7 @@ import {
 } from "react";
 import { money, qty } from "../format";
 import { t } from "../i18n";
+import { useOptionalSession } from "../session";
 
 export function MoneyValue({ amount, big = false }: { amount: number; big?: boolean }) {
   return (
@@ -222,15 +223,33 @@ export function InlineError({ message }: { message: string | null }) {
   );
 }
 
+/** أسلوب البوستر (وثيقة التصميم 7.2): توهج، كلمة «رفّ» كبيرة خافتة وأخرى صغيرة بلون التوكيد،
+ * حبيبات، شكل ✱، ونص دقيق في الأركان الأربعة (الإصدار، الاسم اللاتيني، الأوفلاين، التوقيع). */
 export function PosterBackground({ children }: { children: ReactNode }) {
+  const session = useOptionalSession();
+  const version = session?.status?.app_version;
   return (
     <div className="poster">
       <div className="poster-glow" aria-hidden />
+      <div className="poster-glow poster-glow-2" aria-hidden />
+      <div className="poster-grain" aria-hidden />
       <div className="poster-word" aria-hidden>
         {t("app.shortName")}
       </div>
+      <div className="poster-word-small" aria-hidden>
+        {t("app.shortName")}
+      </div>
+      <div className="poster-star" aria-hidden>
+        ✱
+      </div>
       <div className="poster-content">{children}</div>
-      <div className="poster-corner poster-corner-start">{t("app.title")}</div>
+      <div className="poster-corner poster-corner-top poster-corner-start ltr">
+        {version ? `v${version}` : ""}
+      </div>
+      <div className="poster-corner poster-corner-top poster-corner-end ltr">
+        {t("app.latinName")}
+      </div>
+      <div className="poster-corner poster-corner-start">{t("app.offline")}</div>
       <div className="poster-corner poster-corner-end">{t("app.signature")}</div>
     </div>
   );

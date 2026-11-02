@@ -17,6 +17,7 @@ import { InventoryScreen } from "./screens/InventoryScreen";
 import { LicenseScreen } from "./screens/LicenseScreen";
 import { LoginScreen } from "./screens/LoginScreen";
 import { PosScreen } from "./screens/pos/PosScreen";
+import { OnboardingScreen } from "./screens/OnboardingScreen";
 import { PreferencesScreen } from "./screens/PreferencesScreen";
 import { ProductDetailScreen } from "./screens/ProductDetailScreen";
 import { ProductsScreen } from "./screens/ProductsScreen";
@@ -100,6 +101,7 @@ function AppRoutes() {
       <Route path="/settings/license" element={<LicenseScreen />} />
       <Route path="/settings/update" element={<UpdateScreen />} />
       <Route path="/design/components" element={<ComponentSheet />} />
+      <Route path="/setup/next" element={<OnboardingScreen />} />
       {!readOnly && <Route path="/reader/open" element={<ReaderOpenScreen />} />}
       {!readOnly && <Route path="/restore" element={<RestoreWizard />} />}
       <Route path="*" element={<Navigate to={home} replace />} />

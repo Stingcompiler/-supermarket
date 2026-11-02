@@ -11,6 +11,7 @@ from . import views_drafts as D
 from . import views_identity as ID
 from . import views_import as I
 from . import views_license as LI
+from . import views_onboarding as OB
 from . import views_posting3 as P3
 from . import views_reports as RP
 from . import views_store as S
@@ -20,6 +21,7 @@ urlpatterns = [
     path("status/", A.StatusView.as_view()),
     path("setup/start/", A.SetupStartView.as_view()),
     path("setup/finish/", A.SetupFinishView.as_view()),
+    path("setup/onboarding/", OB.OnboardingView.as_view()),
     path("auth/users/", A.UsersForLoginView.as_view()),
     path("auth/login/", A.LoginView.as_view()),
     path("auth/logout/", A.LogoutView.as_view()),

@@ -32,6 +32,12 @@ export function DashboardScreen() {
   const { user, readOnly } = useSession();
   const identity = usePublicIdentity();
   const [licensed, setLicensed] = useState(true);
+  const [onbRemaining, setOnbRemaining] = useState(0);
+  useEffect(() => {
+    get<{ remaining: number }>("/api/setup/onboarding/")
+      .then((o) => setOnbRemaining(o.remaining ?? 0))
+      .catch(() => undefined);
+  }, []);
   useEffect(() => {
     get<{ licensed: boolean }>("/api/license/")
       .then((l) => setLicensed(l.licensed !== false))
@@ -56,6 +62,13 @@ export function DashboardScreen() {
   return (
     <AppShell title={t("dash.title")}>
       {identity && <IdentityCard identity={identity} />}
+      {onbRemaining > 0 && isSupervisor(user) && !readOnly && (
+        <Alert tone="info" title={`${t("dash.onboarding")} (${onbRemaining})`}>
+          <div className="row">
+            <Button onClick={() => navigate("/setup/next")}>{t("dash.onboardingGo")}</Button>
+          </div>
+        </Alert>
+      )}
       {!licensed && isSupervisor(user) && <Alert tone="warning" title={t("dash.unlicensed")} />}
       {d.backup_overdue && (
         <Alert

@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { Button } from "../components/Button";
+import { WizardSteps } from "../components/kit";
 import { Field, InlineError, PosterBackground } from "../components/ui";
 import { HttpError, post } from "../http";
 import { t } from "../i18n";
@@ -61,7 +62,7 @@ export function SetupWizard() {
       setPhrase(null); // لا تبقى العبارة في الذاكرة بعد الإعداد
       setUser(r.user);
       await refresh();
-      navigate("/dashboard");
+      navigate("/setup/next");
     } catch (err) {
       setError(err instanceof HttpError ? err.message : String(err));
     } finally {
@@ -69,23 +70,27 @@ export function SetupWizard() {
     }
   };
 
-  const steps = [
-    "setup.step.store",
-    "setup.step.owner",
-    "setup.step.phrase",
-    "setup.step.confirm",
-  ] as const;
+  // وثيقة التصميم 9 (الصف 0b): عشر خطوات. 1–4 هنا إلزامية قبل أي دخول؛ 5–10 تكمل بعد الدخول
+  // في «متابعة الإعداد» لأنها تحتاج جلسة مالك (الترخيص مثلاً).
+  const rail = [
+    t("setup.step.mode"),
+    t("setup.step.store"),
+    t("setup.step.owner"),
+    t("setup.step.phrase"),
+    t("setup.step.license"),
+    t("setup.step.import"),
+    t("setup.step.devices"),
+    t("setup.step.staff"),
+    t("setup.step.backup"),
+    t("setup.step.trial"),
+  ];
+  const railIndex = step === 1 ? 1 : step === 2 ? 2 : 3;
   return (
     <PosterBackground>
       <div className="glass-card wizard">
         <h1 className="wizard-title">{t("setup.title")}</h1>
-        <ol className="wizard-steps">
-          {steps.map((s, i) => (
-            <li key={s} data-state={i + 1 < step ? "done" : i + 1 === step ? "current" : "todo"}>
-              <span className="ltr">{i + 1}</span> {t(s)}
-            </li>
-          ))}
-        </ol>
+        <WizardSteps steps={rail} current={railIndex} />
+        {step >= 3 && <p className="hint">{t("setup.phraseConfirmHint")}</p>}
         {step === 1 && (
           <form
             className="stack"

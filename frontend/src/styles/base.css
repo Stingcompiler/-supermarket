@@ -1129,8 +1129,13 @@ input.search {
   position: absolute;
   bottom: var(--space-4);
   font-size: 11px;
-  color: var(--text-muted);
+  color: var(--poster-micro);
   letter-spacing: 0.4px;
+  z-index: 1;
+}
+.poster-corner-top {
+  bottom: auto;
+  top: var(--space-4);
 }
 .poster-corner-start {
   inset-inline-start: var(--space-5);
@@ -1139,8 +1144,9 @@ input.search {
   inset-inline-end: var(--space-5);
 }
 .poster-title {
-  font-size: 56px;
-  line-height: 64px;
+  /* 72/80 (وثيقة التصميم 7.4) ويصغر في النوافذ الضيقة */
+  font-size: clamp(40px, 6vw, 72px);
+  line-height: 1.11;
   margin: 0;
   font-weight: 700;
   text-shadow: 4px 4px 0 rgba(180, 240, 60, 0.35);
@@ -1150,7 +1156,7 @@ input.search {
   margin: 0;
 }
 .poster-kicker {
-  color: var(--text-muted);
+  color: var(--poster-micro);
   margin: 0;
 }
 .poster-note {
@@ -1242,10 +1248,16 @@ input.search {
 }
 .login-layout {
   display: grid;
-  grid-template-columns: 1fr 420px;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 420px);
   gap: var(--space-5);
   align-items: center;
   width: 100%;
+}
+/* نافذة ضيقة: البطاقة تحت الترحيب ولا تُقص */
+@media (max-width: 900px) {
+  .login-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 .login-hero {
   display: grid;
@@ -1802,4 +1814,49 @@ textarea:focus-visible {
 .blocking-error .currency {
   color: inherit;
   opacity: 0.8;
+}
+
+/* أسلوب البوستر — عناصر 7.2 الإضافية */
+.poster-glow-2 {
+  inset-inline-start: auto;
+  inset-inline-end: -160px;
+  top: auto;
+  bottom: -200px;
+  width: 420px;
+  height: 420px;
+  opacity: 0.12;
+}
+.poster-grain {
+  position: absolute;
+  inset: 0;
+  opacity: 0.07;
+  mix-blend-mode: screen;
+  pointer-events: none;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+}
+.poster-word-small {
+  position: absolute;
+  top: 18%;
+  inset-inline-start: 8%;
+  font-size: 120px;
+  font-weight: 700;
+  line-height: 1;
+  color: var(--brand-accent);
+  opacity: 0.06;
+  user-select: none;
+  pointer-events: none;
+}
+.poster-star {
+  position: absolute;
+  top: 14%;
+  inset-inline-end: 12%;
+  font-size: 40px;
+  color: var(--brand-accent);
+  filter: blur(1px);
+  user-select: none;
+  pointer-events: none;
+}
+.poster-glow,
+.poster-word {
+  pointer-events: none;
 }

@@ -74,6 +74,11 @@ function LangBoundary({ children }: { children: ReactNode }) {
   return <>{children}</>;
 }
 
+/** للمكونات التي قد تُرسم خارج المزوّد (مثل شاشات البوستر في الاختبارات). */
+export function useOptionalSession(): SessionValue | null {
+  return useContext(Ctx);
+}
+
 export function useSession(): SessionValue {
   const v = useContext(Ctx);
   if (!v) throw new Error("SessionProvider missing");

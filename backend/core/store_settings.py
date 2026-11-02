@@ -18,6 +18,7 @@ DEFAULTS = {
     "backup_retention": {"daily": 7, "weekly": 4, "monthly": 3},
     "language": "ar",  # لغة المتجر الافتراضية (شاشة الدخول)
     "receipt_language": "ar",  # لغة الإيصال: إعداد مستقل (أمر العمل 9)
+    "onboarding": {},  # متابعة الإعداد الأول (الخطوات 5–10): {خطوة: done|skipped}
 }
 
 

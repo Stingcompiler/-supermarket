@@ -322,6 +322,7 @@
   "خصم الفاتورة أكبر من الإجمالي": "The invoice discount is more than the total",
   "خصم فوق الحد": "Discount over the limit",
   "خطأ قراءة/كتابة على الوسيط": "Read/write error on the medium",
+  "خطوة أو حالة غير معروفة": "Unknown step or state",
   "خوارزمية غير مدعومة": "Unsupported algorithm",
   "خُصم من الدين": "Deducted from debt",
   "داخل": "In",

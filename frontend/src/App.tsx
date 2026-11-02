@@ -1,7 +1,9 @@
 import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
+import { AlertProvider } from "./alerts";
 import { ConnectionGuard } from "./components/ConnectionGuard";
 import { PosterBackground } from "./components/ui";
 import { t } from "./i18n";
+import { AlertsScreen } from "./screens/AlertsScreen";
 import { AuditScreen } from "./screens/AuditScreen";
 import { BackupCenter } from "./screens/BackupCenter";
 import { CustomersScreen } from "./screens/CustomersScreen";
@@ -20,6 +22,7 @@ import { SaleDetailScreen, SalesScreen } from "./screens/SalesScreen";
 import { RestoreWizard } from "./screens/RestoreWizard";
 import { SetupWizard } from "./screens/SetupWizard";
 import { ShiftScreen } from "./screens/ShiftScreen";
+import { SoundsScreen } from "./screens/SoundsScreen";
 import { StaffScreen } from "./screens/StaffScreen";
 import { SupplierScreen } from "./screens/SupplierScreen";
 import { StartScreen } from "./screens/StartScreen";
@@ -81,6 +84,8 @@ function AppRoutes() {
       <Route path="/inventory" element={<InventoryScreen />} />
       <Route path="/reprice" element={<RepriceScreen />} />
       <Route path="/audit" element={<AuditScreen />} />
+      <Route path="/alerts" element={<AlertsScreen />} />
+      <Route path="/settings/sounds" element={<SoundsScreen />} />
       {!readOnly && <Route path="/reader/open" element={<ReaderOpenScreen />} />}
       {!readOnly && <Route path="/restore" element={<RestoreWizard />} />}
       <Route path="*" element={<Navigate to={home} replace />} />
@@ -92,9 +97,11 @@ export function App() {
   return (
     <BrowserRouter>
       <SessionProvider>
-        <ConnectionGuard>
-          <AppRoutes />
-        </ConnectionGuard>
+        <AlertProvider>
+          <ConnectionGuard>
+            <AppRoutes />
+          </ConnectionGuard>
+        </AlertProvider>
       </SessionProvider>
     </BrowserRouter>
   );

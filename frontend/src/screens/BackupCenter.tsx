@@ -115,6 +115,9 @@ export function BackupCenter() {
                   />
                   {t("backup.volume")} {v.label} — {t("backup.free")}{" "}
                   <span className="ltr">{bytes(v.free_bytes)}</span>
+                  <span className="hint">
+                    {t("backup.volumeId")} <span className="ltr">{v.id}</span>
+                  </span>
                   {dest.default_volume_id === v.id ? (
                     <StatusBadge tone="info">{t("backup.isDefault")}</StatusBadge>
                   ) : (
@@ -126,6 +129,15 @@ export function BackupCenter() {
                   )}
                 </label>
               ))}
+              {dest?.default_volume_id &&
+                !dest.volumes.some((v) => v.id === dest.default_volume_id) && (
+                  <Alert tone="warning" title={t("backup.defaultMissing")}>
+                    <p>
+                      {t("backup.volumeId")} <span className="ltr">{dest.default_volume_id}</span> —{" "}
+                      {t("backup.defaultMissingHint")}
+                    </p>
+                  </Alert>
+                )}
               {status && !status.device_key_present && (
                 <>
                   <p className="hint">{t("backup.needPhrase")}</p>

@@ -1326,3 +1326,30 @@ input.search {
   color: var(--text-secondary);
   overflow-wrap: anywhere;
 }
+
+/* ---------- التنبيهات ---------- */
+
+.blocking-banner {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  flex-wrap: wrap;
+  padding: var(--space-2) var(--space-5);
+  background: var(--danger-bg);
+  color: var(--danger-ink);
+  border-block-end: 1px solid var(--danger-border);
+}
+.alert-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+.alert-item[data-read="true"] {
+  opacity: 0.75;
+}
+.alert-detail {
+  margin: var(--space-1) 0;
+}

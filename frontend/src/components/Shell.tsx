@@ -1,5 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { NavLink, useNavigate } from "react-router-dom";
+import { Link, NavLink, useNavigate } from "react-router-dom";
+import { useAlerts } from "../alerts";
 import { dateTime } from "../format";
 import { get, post } from "../http";
 import { t, type MessageKey } from "../i18n";
@@ -12,6 +13,21 @@ interface NavItem {
   label: MessageKey;
   badge?: number;
   show?: boolean;
+}
+
+/** شريط دائم للتنبيهات المانعة (امتلاء القرص…) حتى يزول السبب. */
+export function BlockingBanner() {
+  const { blocking } = useAlerts();
+  if (!blocking.length) return null;
+  return (
+    <div className="blocking-banner" role="alert">
+      <strong>{t("alerts.level.blocking")}</strong>
+      {blocking.map((b) => (
+        <span key={b.id}>{b.rule_name}</span>
+      ))}
+      <Link to="/alerts">{t("alerts.open")}</Link>
+    </div>
+  );
 }
 
 export function ReaderBanner() {
@@ -53,6 +69,7 @@ export function AppShell({
   const navigate = useNavigate();
   const [overdue, setOverdue] = useState(0);
   const [lastBackup, setLastBackup] = useState<string | null>(null);
+  const alerts = useAlerts();
 
   useEffect(() => {
     get<{ overdue: { customers: number }; last_backup: { at: string } | null }>("/api/dashboard/")
@@ -92,10 +109,12 @@ export function AppShell({
       label: "nav.section.admin",
       items: [
         { to: "/shift", label: "nav.shift" },
+        { to: "/alerts", label: "nav.alerts", badge: alerts.unread },
         { to: "/backup", label: "nav.backup" },
         { to: "/staff", label: "nav.staff", show: isSupervisor(user) },
         { to: "/audit", label: "nav.audit", show: can(user, "audit.view") },
         { to: "/system", label: "nav.system", show: isSupervisor(user) },
+        { to: "/settings/sounds", label: "nav.sounds", show: can(user, "settings.identity") },
       ],
     },
   ];
@@ -103,6 +122,7 @@ export function AppShell({
   return (
     <div className="shell">
       <ReaderBanner />
+      <BlockingBanner />
       <header className="topbar">
         <div className="brand">
           <span className="brand-mark">ر</span>
@@ -114,6 +134,14 @@ export function AppShell({
         <h1 className="topbar-title">{title}</h1>
         <div className="topbar-actions">
           {actions}
+          <Button
+            variant="text"
+            aria-label={`${t("nav.alerts")} ${alerts.unread}`}
+            onClick={() => navigate("/alerts")}
+          >
+            {t("nav.alerts")}
+            {alerts.unread > 0 && <span className="sidebar-badge ltr">{alerts.unread}</span>}
+          </Button>
           {!readOnly && user?.role !== "reports" && user?.role !== "stock" && (
             <Button variant="primary" onClick={() => navigate("/pos")}>
               {t("nav.pos")}

@@ -23,6 +23,80 @@ interface Destinations {
   default_volume_id: string;
 }
 
+interface Policy {
+  daily: number;
+  weekly: number;
+  monthly: number;
+}
+
+/** سياسة الاحتفاظ: تُطبَّق بعد كل نسخة ناجحة على وجهتها، ولا تحذف آخر نسخة سليمة أبداً. */
+function RetentionCard({ editable }: { editable: boolean }) {
+  const [policy, setPolicy] = useState<Policy | null>(null);
+  const [draft, setDraft] = useState<Record<keyof Policy, string>>({
+    daily: "",
+    weekly: "",
+    monthly: "",
+  });
+  const [error, setError] = useState<string | null>(null);
+  const [saved, setSaved] = useState(false);
+
+  useEffect(() => {
+    get<Policy>("/api/backup/retention/")
+      .then((p) => {
+        setPolicy(p);
+        setDraft({ daily: String(p.daily), weekly: String(p.weekly), monthly: String(p.monthly) });
+      })
+      .catch(() => setPolicy(null));
+  }, []);
+
+  const save = async () => {
+    setError(null);
+    setSaved(false);
+    const body: Partial<Policy> = {};
+    for (const k of ["daily", "weekly", "monthly"] as const) {
+      const n = Number(draft[k]);
+      if (!/^\d+$/.test(draft[k].trim()) || n > 365) return setError(t("retention.invalid"));
+      body[k] = n;
+    }
+    try {
+      setPolicy(await put<Policy>("/api/backup/retention/", body));
+      setSaved(true);
+    } catch (err) {
+      setError(err instanceof HttpError ? err.message : String(err));
+    }
+  };
+
+  if (!policy) return null;
+  return (
+    <section className="card stack">
+      <h2 className="card-title">{t("retention.title")}</h2>
+      <p className="hint">{t("retention.hint")}</p>
+      <div className="grid-4">
+        {(["daily", "weekly", "monthly"] as const).map((k) => (
+          <Field
+            key={k}
+            label={t(`retention.${k}` as MessageKey)}
+            className="ltr"
+            inputMode="numeric"
+            disabled={!editable}
+            value={draft[k]}
+            onChange={(e) => setDraft({ ...draft, [k]: e.target.value })}
+          />
+        ))}
+      </div>
+      <InlineError message={error} />
+      {saved && <p role="status">{t("retention.saved")}</p>}
+      {editable && (
+        <div className="row-end">
+          <Button variant="primary" onClick={save}>
+            {t("common.save")}
+          </Button>
+        </div>
+      )}
+    </section>
+  );
+}
+
 export function BackupCenter() {
   const navigate = useNavigate();
   const { user, readOnly } = useSession();
@@ -193,6 +267,7 @@ export function BackupCenter() {
           </section>
         )}
       </div>
+      <RetentionCard editable={!readOnly && isSupervisor(user)} />
       <section className="card">
         <h2 className="card-title">{t("backup.history")}</h2>
         <DataTable
@@ -227,7 +302,17 @@ export function BackupCenter() {
                 </>
               ),
               by: j.started_by,
-              where: <span className="ltr">{j.artifact?.path ?? j.destination}</span>,
+              where: (
+                <>
+                  <span className="ltr">{j.artifact?.path ?? j.destination}</span>
+                  {j.artifact?.deleted_at && (
+                    <>
+                      {" "}
+                      <StatusBadge tone="neutral">{t("retention.removed")}</StatusBadge>
+                    </>
+                  )}
+                </>
+              ),
               size: j.artifact ? <span className="ltr">{bytes(j.artifact.size_bytes)}</span> : "—",
             },
           }))}

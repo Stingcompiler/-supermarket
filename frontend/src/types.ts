@@ -104,7 +104,13 @@ export interface BackupJob {
   finished_at: string | null;
   error: string;
   started_by: string;
-  artifact: { path: string; size_bytes: number; last_sequence: number; backup_id: string } | null;
+  artifact: {
+    path: string;
+    size_bytes: number;
+    last_sequence: number;
+    backup_id: string;
+    deleted_at?: string | null;
+  } | null;
 }
 
 export interface BackupSummary {

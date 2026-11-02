@@ -93,6 +93,7 @@ urlpatterns = [
     path("backup/status/", B.BackupStatusView.as_view()),
     path("backup/destinations/", B.DestinationsView.as_view()),
     path("backup/create/", B.CreateBackupView.as_view()),
+    path("backup/retention/", B.RetentionView.as_view()),
     path("backup/inspect/", B.InspectView.as_view()),
     path("restore/", B.RestoreView.as_view()),
     path("reader/open/", B.ReaderOpenView.as_view()),

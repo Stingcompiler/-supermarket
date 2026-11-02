@@ -42,6 +42,7 @@ def _job_json(j: BackupJob) -> dict:
             "size_bytes": art.size_bytes,
             "last_sequence": art.last_sequence,
             "backup_id": str(art.backup_id),
+            "deleted_at": art.deleted_at.isoformat() if art.deleted_at else None,
         }
         if art
         else None,
@@ -175,6 +176,34 @@ class DestinationsView(APIView):
             )
         store_settings.update(backup_volume_id=str(request.data.get("volume_id") or ""))
         return Response({"default_volume_id": store_settings.load()["backup_volume_id"]})
+
+
+class RetentionView(APIView):
+    """سياسة الاحتفاظ (أيام/أسابيع/أشهر). القراءة للجميع، التعديل للمالك والمدير."""
+
+    permission_classes = [P.roles(P.SUPERVISOR, safe_allowed=P.READ_ALL)]
+
+    def get(self, request):
+        return Response(retention.from_settings().__dict__)
+
+    def put(self, request):
+        values = {}
+        for name in ("daily", "weekly", "monthly"):
+            v = request.data.get(name)
+            if isinstance(v, bool) or not isinstance(v, int) or not 0 <= v <= retention.MAX_KEEP:
+                return Response(
+                    {
+                        "error": "invalid",
+                        "detail": f"{name}: عدد صحيح من 0 إلى {retention.MAX_KEEP}",
+                    },
+                    status=422,
+                )
+            values[name] = v
+        store_settings.update(backup_retention=values)
+        from .audit import record
+
+        record(request.user, "backup.retention", "settings", None, values)
+        return Response(retention.from_settings().__dict__)
 
 
 class CreateBackupView(APIView):

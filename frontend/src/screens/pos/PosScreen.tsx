@@ -3,6 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { Alert } from "../../components/Alert";
 import { Button } from "../../components/Button";
 import { Footer } from "../../components/Footer";
+import { QuickPrefs } from "../../components/QuickPrefs";
 import { BlockingBanner } from "../../components/Shell";
 import { ProgressStage } from "../../components/kit";
 import {
@@ -369,6 +370,7 @@ export function PosScreen() {
           <Button variant="text" onClick={() => setLocked(user?.display_name ?? "")}>
             {t("nav.lock")}
           </Button>
+          <QuickPrefs />
           <div className="user-chip">
             <span className="avatar">{user?.display_name.slice(0, 1)}</span>
             <span>

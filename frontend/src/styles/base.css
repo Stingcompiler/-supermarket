@@ -1968,3 +1968,8 @@ textarea:focus-visible {
   display: grid;
   gap: var(--space-1);
 }
+
+.quick-prefs {
+  display: flex;
+  gap: var(--space-1);
+}

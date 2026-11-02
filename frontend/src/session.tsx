@@ -52,6 +52,18 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   setLang(lang);
   useEffect(() => applyTheme(theme), [theme]);
 
+  // إعادة إنشاء الشجرة فقط حين تتغير اللغة مع تغيّر الهوية (بدء التحميل، الدخول، الخروج):
+  // لا شيء جارٍ يُفقد. أما تبديل الموظف نفسه للغته فيعيد الرسم في مكانه (المستهلكون للجلسة
+  // يُعاد رسمهم)، فلا تُمسح سلة ولا نموذج (وثيقة التصميم 11.11).
+  const userId = user?.id ?? null;
+  const [boundary, setBoundary] = useState({ lang, userId, n: 0 });
+  if (lang !== boundary.lang || userId !== boundary.userId) {
+    const sameUserSwitch = lang !== boundary.lang && userId !== null && userId === boundary.userId;
+    const remount = lang !== boundary.lang && !sameUserSwitch;
+    setBoundary({ lang, userId, n: remount ? boundary.n + 1 : boundary.n });
+  }
+  const boundaryKey = boundary.n;
+
   return (
     <Ctx.Provider
       value={{
@@ -64,17 +76,16 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         logout,
       }}
     >
-      {/* تبديل اللغة يعيد رسم الشجرة كاملة بالنصوص والاتجاه الجديدين */}
-      <LangBoundary key={lang}>{children}</LangBoundary>
+      <LangBoundary key={boundaryKey}>{children}</LangBoundary>
     </Ctx.Provider>
   );
 }
 
+/** للمكونات التي قد تُرسم خارج المزوّد (مثل شاشات البوستر في الاختبارات). */
 function LangBoundary({ children }: { children: ReactNode }) {
   return <>{children}</>;
 }
 
-/** للمكونات التي قد تُرسم خارج المزوّد (مثل شاشات البوستر في الاختبارات). */
 export function useOptionalSession(): SessionValue | null {
   return useContext(Ctx);
 }

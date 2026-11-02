@@ -2,6 +2,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { Link, NavLink, useNavigate } from "react-router-dom";
 import { useAlerts } from "../alerts";
 import { AlertsMenu } from "./AlertsMenu";
+import { QuickPrefs } from "./QuickPrefs";
 import { dateTime } from "../format";
 import { get, post } from "../http";
 import { t, type MessageKey } from "../i18n";
@@ -149,6 +150,7 @@ export function AppShell({
               {t("nav.pos")}
             </Button>
           )}
+          <QuickPrefs />
           <div className="user-chip">
             <span className="avatar">{user?.display_name.slice(0, 1)}</span>
             <span>

@@ -11,7 +11,7 @@ def idempotency_key(request) -> str:
     return key
 
 
-def strict_int(name: str, minimum: int | None = 0):
+def strict_int(name: str, minimum: int | None = 0, **field_kwargs):
     """حقل عدد صحيح يرفض 12.5 و"12" (المال أعداد صحيحة فقط)."""
 
     class _Int(serializers.Field):
@@ -25,4 +25,4 @@ def strict_int(name: str, minimum: int | None = 0):
         def to_representation(self, value):
             return value
 
-    return _Int()
+    return _Int(**field_kwargs)

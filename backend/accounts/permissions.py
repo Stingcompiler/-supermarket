@@ -4,7 +4,7 @@
 «بتفويض» في المصفوفة = ليست افتراضية للدور، ويجوز للمالك منحها لمستخدم.
 """
 
-from .models import Permission, RoleCode, RolePermission, User, UserPermission
+from .models import Permission, Role, RoleCode, RolePermission, User, UserPermission
 
 OWN, MGR, CSH, STK, RPT = (
     RoleCode.OWNER,
@@ -42,6 +42,22 @@ CATALOG: dict[str, tuple[str, set, bool]] = {
     "audit.view": ("سجل العمليات", {OWN, MGR}, True),
     "reports.view": ("التقارير", {OWN, MGR, RPT}, True),
 }
+
+
+# حد الخصم الافتراضي لكل دور بالألف من قيمة الفاتورة قبل الخصم (أمر العمل 6.3).
+# المالك بلا حد؛ فوق الحد يحتاج اعتماد من يملك sale.discount_over_limit ويُسجَّل من أجاز.
+DISCOUNT_LIMIT_PERMILLE: dict[str, int] = {OWN: 1000, MGR: 150, CSH: 50, STK: 0, RPT: 0}
+MAX_PERMILLE = 1000
+
+
+def discount_limit_permille(role_code: str) -> int:
+    """حد الدور: ما ضبطه المالك على الدور إن وُجد، وإلا الافتراضي. المالك دائماً 1000."""
+    if role_code == RoleCode.OWNER:
+        return MAX_PERMILLE
+    role = Role.objects.filter(pk=role_code).only("discount_limit_permille").first()
+    if role is not None and role.discount_limit_permille is not None:
+        return min(role.discount_limit_permille, MAX_PERMILLE)
+    return DISCOUNT_LIMIT_PERMILLE.get(role_code, 0)
 
 
 def seed(apps=None) -> None:

@@ -70,14 +70,19 @@ def _record(entry: dict) -> None:
 
 
 def _restore(safety: Path, db: Path) -> None:
+    """يعيد القاعدة من لقطة الأمان بعد التحقق منها؛ لا يمس القاعدة إن كانت اللقطة معطوبة."""
     from django.db import connections
 
+    from backend.backup.snapshot import check_integrity
+
+    check_integrity(safety)  # قبل أي استبدال
     connections.close_all()
     for leftover in (Path(str(db) + "-wal"), Path(str(db) + "-shm")):
         leftover.unlink(missing_ok=True)
     tmp = db.with_suffix(".restoring")
     shutil.copyfile(safety, tmp)
     os.replace(tmp, db)
+    check_integrity(db)
 
 
 def migrate_with_safety(migrate=None, app_version: str = "") -> dict:
@@ -110,7 +115,15 @@ def migrate_with_safety(migrate=None, app_version: str = "") -> dict:
         migrate()
     except Exception as exc:
         log.exception("migration failed; restoring safety copy %s", safety)
-        _restore(safety, db)
+        try:
+            _restore(safety, db)
+        except Exception as restore_exc:  # noqa: BLE001
+            log.exception("restore after failed migration also failed")
+            _record({**entry, "result": "restore_failed", "error": str(exc)[:300]})
+            raise UpgradeError(
+                "فشل تحديث قاعدة البيانات وتعذّر إرجاعها آلياً. لا تستعمل التطبيق؛ "
+                f"نسخة الأمان: {safety}"
+            ) from restore_exc
         _record({**entry, "result": "rolled_back", "error": str(exc)[:300]})
         raise UpgradeError(
             f"تعذّر تحديث قاعدة البيانات وأُعيدت كما كانت قبل التحديث. نسخة الأمان: {safety}"

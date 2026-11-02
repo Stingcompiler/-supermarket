@@ -37,5 +37,9 @@ class CreditLimitExceeded(PostingError):
     code = "credit_limit_exceeded"
 
 
+class DiscountLimitExceeded(PostingError):
+    code = "discount_over_limit"
+
+
 class AlreadyReversed(PostingError):
     code = "already_reversed"

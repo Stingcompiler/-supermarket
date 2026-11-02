@@ -16,6 +16,7 @@ from backend.core import runtime, store_settings
 from backend.core.models import Store
 from backend.core.version import app_version
 
+from . import permissions as P
 from .audit import record
 from .auth import LoginError, check_credentials, end_session, set_pin, start_session
 
@@ -33,7 +34,7 @@ _pending: dict | None = None
 
 
 def user_json(u: User) -> dict:
-    from backend.accounts.permissions import effective_perms
+    from backend.accounts.permissions import discount_limit_permille, effective_perms
 
     return {
         "perms": effective_perms(u),
@@ -45,6 +46,7 @@ def user_json(u: User) -> dict:
         "role_label": u.role.name_ar,
         "language": u.language,
         "theme": u.theme,
+        "discount_limit_permille": discount_limit_permille(u.role_id),
         "has_pin": bool(u.pin_hash),
     }
 
@@ -221,6 +223,52 @@ class LogoutView(APIView):
     def post(self, request):
         end_session(request)
         return Response({"ok": True})
+
+
+class RoleDiscountLimitsView(APIView):
+    """حدود الخصم لكل دور (أمر العمل 6.3): القراءة للمشرف، التعديل للمالك فقط."""
+
+    permission_classes = [P.roles(P.OWNER, safe_allowed=P.SUPERVISOR)]
+
+    def get(self, request):
+        from backend.accounts.permissions import DISCOUNT_LIMIT_PERMILLE, discount_limit_permille
+
+        return Response(
+            {
+                "roles": [
+                    {
+                        "code": r.code,
+                        "name_ar": r.name_ar,
+                        "limit_permille": discount_limit_permille(r.code),
+                        "default_permille": DISCOUNT_LIMIT_PERMILLE.get(r.code, 0),
+                        "editable": r.code != RoleCode.OWNER,
+                    }
+                    for r in Role.objects.order_by("code")
+                ]
+            }
+        )
+
+    def put(self, request):
+        from backend.accounts.permissions import MAX_PERMILLE
+
+        code = request.data.get("role")
+        value = request.data.get("limit_permille")
+        role = Role.objects.filter(pk=code).first()
+        if role is None or role.code == RoleCode.OWNER:
+            return Response(
+                {"error": "invalid", "detail": "دور غير معروف أو غير قابل للتعديل"}, status=422
+            )
+        if value is not None and (
+            isinstance(value, bool) or not isinstance(value, int) or not 0 <= value <= MAX_PERMILLE
+        ):
+            return Response(
+                {"error": "invalid", "detail": "حد الخصم بالألف من 0 إلى 1000 أو فارغ للافتراضي"},
+                status=422,
+            )
+        role.discount_limit_permille = value
+        role.save(update_fields=["discount_limit_permille"])
+        record(request.user, "role.discount_limit", "role", None, {"role": code, "limit": value})
+        return self.get(request)
 
 
 LANGUAGES = ("ar", "en")

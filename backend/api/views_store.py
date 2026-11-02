@@ -556,6 +556,7 @@ class SaleLineSerializer(serializers.Serializer):
     product_id = serializers.UUIDField()
     qty_milli = strict_int("الكمية", 1)
     product_unit_id = serializers.UUIDField(required=False, allow_null=True)
+    discount = strict_int("الخصم", 0, required=False, default=0)
 
 
 class SalePaymentSerializer(serializers.Serializer):
@@ -572,6 +573,7 @@ class SaleCreateSerializer(serializers.Serializer):
     note = serializers.CharField(max_length=300, required=False, allow_blank=True)
     supervisor = serializers.DictField(required=False)
     use_credit = serializers.BooleanField(default=False)
+    discount = strict_int("الخصم", 0, required=False, default=0)  # خصم الفاتورة (أمر العمل 6.3)
 
 
 def sale_json(s: Sale) -> dict:
@@ -649,6 +651,7 @@ class SalesView(APIView):
                     product_unit_id=str(ln["product_unit_id"])
                     if ln.get("product_unit_id")
                     else None,
+                    discount=ln.get("discount", 0),
                 )
                 for ln in d["lines"]
             ],
@@ -666,6 +669,7 @@ class SalesView(APIView):
             note=d.get("note", ""),
             approved_by_id=str(approved_by.id) if approved_by else None,
             use_credit=d.get("use_credit", False),
+            discount=d.get("discount", 0),
         )
         res = posting.post_sale(request.user, data, key)
         sale = Sale.objects.select_related("customer", "posted_by").get(pk=res.document_id)

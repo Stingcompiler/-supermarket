@@ -18,6 +18,8 @@ class Role(models.Model):
     code = models.CharField(max_length=16, primary_key=True, choices=RoleCode.choices)
     name_ar = models.CharField(max_length=60)
     name_en = models.CharField(max_length=60)
+    # حد الخصم للدور بالألف من قيمة الفاتورة قبل الخصم (أمر العمل 6.3)؛ None = افتراضي الشيفرة
+    discount_limit_permille = models.PositiveSmallIntegerField(null=True, blank=True)
 
     class Meta:
         db_table = "accounts_role"

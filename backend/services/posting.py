@@ -15,7 +15,7 @@ from django.db.models import Sum
 from django.utils import timezone
 
 from backend.accounts.models import RoleCode, User
-from backend.accounts.permissions import has_perm
+from backend.accounts.permissions import discount_limit_permille, has_perm
 from backend.cash.models import (
     CashKind,
     CashMovement,
@@ -69,6 +69,7 @@ from ._tx import PostResult, audit, next_number, next_sequence, run_idempotent
 from .exceptions import (
     AlreadyReversed,
     CreditLimitExceeded,
+    DiscountLimitExceeded,
     InsufficientStock,
     InvalidDocument,
     PermissionDeniedError,
@@ -414,6 +415,31 @@ def _check_credit(customer: Customer, new_debt: int, approver: User | None) -> d
     return info
 
 
+def _check_discount(actor: User, prepared: list[dict], invoice_discount: int, approver) -> dict:
+    """أمر العمل 6.3: الخصم ضمن حد الدور؛ فوقه اعتماد من يملك `sale.discount_over_limit`.
+
+    النسبة = (خصوم البنود + خصم الفاتورة) ÷ قيمة الفاتورة قبل أي خصم. من يملك الصلاحية بنفسه
+    يُسجَّل معتمداً لتجاوزه. يعيد ما يُحفظ في نتيجة الاعتماد وسجل التدقيق.
+    """
+    gross = sum(ln["total"] + ln["discount"] for ln in prepared)
+    discount = sum(ln["discount"] for ln in prepared) + invoice_discount
+    limit = discount_limit_permille(actor.role_id)
+    info = {"discount_total": discount, "discount_limit_permille": limit}
+    if discount <= 0 or gross <= 0:
+        return info
+    permille = discount * MILLI // gross
+    info["discount_permille"] = permille
+    if discount * MILLI <= gross * limit:
+        return info
+    if _approver_ok(actor, "sale.discount_over_limit"):
+        info["discount_approved_by"] = str(actor.id)
+        return info
+    if not _approver_ok(approver, "sale.discount_over_limit"):
+        raise DiscountLimitExceeded("الخصم فوق حد الدور ويحتاج اعتماد مشرف", **info)
+    info["discount_approved_by"] = str(approver.id)
+    return info
+
+
 def post_sale(actor: User, data: SaleInput, idempotency_key: str, now=None) -> PostResult:
     _require_perm(actor, "sale.post", "بيع")
     now = _now(now)
@@ -434,6 +460,11 @@ def post_sale(actor: User, data: SaleInput, idempotency_key: str, now=None) -> P
         if paid != total:
             raise InvalidDocument("مجموع الدفعات لا يساوي الإجمالي", total=total, paid=paid)
 
+        approver = (
+            User.objects.filter(pk=data.approved_by_id).first() if data.approved_by_id else None
+        )
+        discount_info = _check_discount(actor, prepared, data.discount, approver)
+
         cash_part = sum(p.amount for p in data.payments if p.method == PaymentMethod.CASH)
         bank_part = sum(p.amount for p in data.payments if p.method == PaymentMethod.BANK)
         credit_part = sum(p.amount for p in data.payments if p.method == PaymentMethod.CREDIT)
@@ -443,9 +474,6 @@ def post_sale(actor: User, data: SaleInput, idempotency_key: str, now=None) -> P
 
         customer = None
         credit_info = {}
-        approver = (
-            User.objects.filter(pk=data.approved_by_id).first() if data.approved_by_id else None
-        )
         if data.customer_id:
             customer = Customer.objects.get(pk=data.customer_id, is_archived=False)
         if (credit_part or bank_part) and customer is None:
@@ -606,6 +634,7 @@ def post_sale(actor: User, data: SaleInput, idempotency_key: str, now=None) -> P
             "bank_pending": bank_part,
             "credit": credit_part,
             **credit_info,
+            **discount_info,
         }
         audit(actor, "sale.post", "sale", sale.id, result)
         return sale.id, result

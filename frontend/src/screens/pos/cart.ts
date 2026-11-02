@@ -1,17 +1,33 @@
 /** حسابات عرض السلة والدفع. للعرض فقط: الخادم هو من يعتمد الإجمالي والتقسيم. */
 import type { Product } from "../../types";
 
+export interface CartUnit {
+  id: string;
+  name_ar: string;
+  factor_milli: number;
+  sale_price: number;
+}
+
 export interface CartLine {
   key: string;
   product: Product;
-  qtyMilli: number;
+  qtyMilli: number; // بوحدة البيع المختارة (الأساسية إن لم تُحدد)
+  unit?: CartUnit;
+}
+
+export function unitPrice(l: CartLine): number {
+  return l.unit ? l.unit.sale_price : l.product.sale_price;
+}
+
+export function unitName(l: CartLine): string {
+  return l.unit ? l.unit.name_ar : l.product.unit.name_ar;
 }
 
 export type Method = "cash" | "bank" | "credit";
 
 export function lineTotal(l: CartLine): number {
   // نفس قاعدة الخادم: الكمية × السعر بالألف، تقريب نصف الجنيه لأعلى
-  return Math.floor((l.qtyMilli * l.product.sale_price + 500) / 1000);
+  return Math.floor((l.qtyMilli * unitPrice(l) + 500) / 1000);
 }
 
 export function cartTotal(lines: CartLine[]): number {

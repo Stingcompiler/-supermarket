@@ -7,6 +7,7 @@ import { CustomersScreen } from "./screens/CustomersScreen";
 import { DashboardScreen } from "./screens/DashboardScreen";
 import { LoginScreen } from "./screens/LoginScreen";
 import { PosScreen } from "./screens/pos/PosScreen";
+import { ProductDetailScreen } from "./screens/ProductDetailScreen";
 import { ProductsScreen } from "./screens/ProductsScreen";
 import { ReaderOpenScreen } from "./screens/ReaderOpenScreen";
 import { RestoreWizard } from "./screens/RestoreWizard";
@@ -57,6 +58,7 @@ function AppRoutes() {
       <Route path="/customers" element={<CustomersScreen />} />
       <Route path="/customers/:id" element={<StatementScreen />} />
       <Route path="/products" element={<ProductsScreen />} />
+      <Route path="/products/:id" element={<ProductDetailScreen />} />
       <Route path="/shift" element={<ShiftScreen />} />
       <Route path="/backup" element={<BackupCenter />} />
       <Route path="/system" element={<SystemScreen />} />

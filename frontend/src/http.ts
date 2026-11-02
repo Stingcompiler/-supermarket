@@ -73,3 +73,4 @@ export const post = <T>(path: string, body: unknown = {}, key?: string, timeoutM
   http<T>(path, { method: "POST", body, key, timeoutMs });
 export const put = <T>(path: string, body: unknown) => http<T>(path, { method: "PUT", body });
 export const patch = <T>(path: string, body: unknown) => http<T>(path, { method: "PATCH", body });
+export const del = <T>(path: string) => http<T>(path, { method: "DELETE" });

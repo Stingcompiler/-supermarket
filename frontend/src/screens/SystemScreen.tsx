@@ -1,10 +1,10 @@
 import { useEffect, useState } from "react";
 import { Button } from "../components/Button";
 import { AppShell } from "../components/Shell";
-import { SelectField } from "../components/ui";
+import { Field, SelectField } from "../components/ui";
 import { get, put } from "../http";
 import { t } from "../i18n";
-import { useSession } from "../session";
+import { can, useSession } from "../session";
 import { HealthScreen } from "./HealthScreen";
 
 export function SystemScreen() {
@@ -63,7 +63,70 @@ export function SystemScreen() {
           {note && <p>{note}</p>}
         </section>
       )}
+      <ScaleSettings />
       <HealthScreen />
     </AppShell>
+  );
+}
+
+function ScaleSettings() {
+  const { user, readOnly } = useSession();
+  const [s, setS] = useState({ prefixes: "", plu_digits: 5, mode: "weight" });
+  const [note, setNote] = useState<string | null>(null);
+  useEffect(() => {
+    get<typeof s>("/api/settings/scale/")
+      .then(setS)
+      .catch(() => undefined);
+  }, []);
+  const edit = !readOnly && can(user, "catalog.manage");
+  return (
+    <section className="card">
+      <h2 className="card-title">{t("scale.title")}</h2>
+      <div className="row">
+        <Field
+          label={t("scale.prefixes")}
+          className="ltr"
+          value={s.prefixes}
+          disabled={!edit}
+          onChange={(e) => setS({ ...s, prefixes: e.target.value })}
+        />
+        <SelectField
+          label={t("scale.digits")}
+          value={s.plu_digits}
+          disabled={!edit}
+          onChange={(e) => setS({ ...s, plu_digits: Number(e.target.value) })}
+        >
+          {[4, 5, 6].map((n) => (
+            <option key={n} value={n}>
+              {n}
+            </option>
+          ))}
+        </SelectField>
+        <SelectField
+          label={t("scale.mode")}
+          value={s.mode}
+          disabled={!edit}
+          onChange={(e) => setS({ ...s, mode: e.target.value })}
+        >
+          <option value="weight">{t("scale.weight")}</option>
+          <option value="price">{t("scale.price")}</option>
+        </SelectField>
+        {edit && (
+          <Button
+            onClick={async () => {
+              try {
+                setS(await put<typeof s>("/api/settings/scale/", s));
+                setNote(t("system.saved"));
+              } catch (err) {
+                setNote(err instanceof Error ? err.message : String(err));
+              }
+            }}
+          >
+            {t("scale.save")}
+          </Button>
+        )}
+      </div>
+      {note && <p>{note}</p>}
+    </section>
   );
 }

@@ -1263,3 +1263,26 @@ input.search {
   padding-block: var(--space-1);
   border-block-end: 1px solid var(--border-row);
 }
+
+.grid-4 {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  gap: var(--space-3);
+}
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  background: var(--surface-subtle);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  padding: 0 var(--space-2);
+  font-size: var(--fs-small);
+}
+.chip button {
+  border: none;
+  background: transparent;
+  cursor: pointer;
+  color: var(--danger-text);
+  font: inherit;
+}

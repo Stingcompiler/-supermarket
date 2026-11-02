@@ -24,6 +24,14 @@ class Store(UUIDModel):
     kdf_salt = models.BinaryField(max_length=16)
     setup_completed = models.BooleanField(default=False)
     created_at = models.DateTimeField(auto_now_add=True)
+    # باركود الموازين EAN-13: بادئة (مثل 20–29) + PLU + قيمة + رقم تحقق
+    scale_prefixes = models.CharField(max_length=40, default="20,21,22,23,24,25,26,27,28,29")
+    scale_plu_digits = models.PositiveSmallIntegerField(default=5)
+    scale_value_mode = models.CharField(
+        max_length=8,
+        default="weight",
+        choices=[("weight", "وزن بالجرام"), ("price", "سعر بالجنيه")],
+    )
 
     class Meta:
         db_table = "core_store"

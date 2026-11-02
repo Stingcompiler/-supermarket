@@ -38,6 +38,10 @@ export interface Product {
   barcodes: string[];
   units: { id: string; code: string; name_ar: string; factor_milli: number; sale_price: number }[];
   product_unit_id?: string | null;
+  qty_milli?: number;
+  scale?: { mode: string; value: number };
+  category_id?: string | null;
+  avg_cost_milli?: number;
 }
 
 export interface Customer {

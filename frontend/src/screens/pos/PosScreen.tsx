@@ -21,7 +21,16 @@ import type { Customer, Product, Sale, ShiftPreview, User } from "../../types";
 import { CustomerForm } from "../CustomersScreen";
 import { LoginForm } from "../LoginScreen";
 import { OpenShiftForm } from "../ShiftScreen";
-import { cartTotal, lineTotal, plan, type CartLine, type Method } from "./cart";
+import {
+  cartTotal,
+  lineTotal,
+  plan,
+  unitName,
+  unitPrice,
+  type CartLine,
+  type CartUnit,
+  type Method,
+} from "./cart";
 
 export type Phase =
   | { kind: "idle" }
@@ -97,12 +106,15 @@ export function PosScreen() {
     );
   }, [products, search]);
 
-  const addLine = (product: Product, qtyMilli: number) => {
+  const addLine = (product: Product, qtyMilli: number, unit?: CartUnit) => {
     setLines((prev) => {
-      const existing = prev.find((l) => l.product.id === product.id);
+      // الموزون يبقى بنوداً منفصلة (كل وزنة بند)، والبقية تُجمع بنفس الصنف والوحدة
+      const existing = product.is_weighed
+        ? undefined
+        : prev.find((l) => l.product.id === product.id && l.unit?.id === unit?.id);
       if (existing)
         return prev.map((l) => (l === existing ? { ...l, qtyMilli: l.qtyMilli + qtyMilli } : l));
-      return [...prev, { key: newKey(), product, qtyMilli }];
+      return [...prev, { key: newKey(), product, qtyMilli, unit }];
     });
     setSearch("");
     setSearchError(null);
@@ -110,11 +122,16 @@ export function PosScreen() {
   };
 
   const pickProduct = (product: Product, explicitQty?: number) => {
-    if (product.is_weighed && explicitQty === undefined) {
+    // باركود الميزان يحمل الكمية؛ باركود الوحدة (كرتونة) يحمل الوحدة
+    const scaleQty = typeof product.qty_milli === "number" ? product.qty_milli : undefined;
+    const unit = product.product_unit_id
+      ? product.units.find((u) => u.id === product.product_unit_id)
+      : undefined;
+    if (product.is_weighed && explicitQty === undefined && scaleQty === undefined && !unit) {
       setDialog({ weigh: product });
       return;
     }
-    addLine(product, explicitQty ?? 1000);
+    addLine(product, scaleQty ?? explicitQty ?? 1000, unit);
   };
 
   const onSearchEnter = async () => {
@@ -163,7 +180,11 @@ export function PosScreen() {
     if (supervisor || !keyRef.current) keyRef.current = newKey();
     const key = keyRef.current;
     const body = {
-      lines: lines.map((l) => ({ product_id: l.product.id, qty_milli: l.qtyMilli })),
+      lines: lines.map((l) => ({
+        product_id: l.product.id,
+        qty_milli: l.qtyMilli,
+        product_unit_id: l.unit?.id ?? null,
+      })),
       payments: [
         { method: "cash", amount: p.cash },
         { method: "bank", amount: p.bank, reference: bankRef.trim() },
@@ -460,8 +481,8 @@ export function PosScreen() {
                     <div>
                       <strong>{l.product.name_ar}</strong>
                       <small>
-                        <span className="ltr">{money(l.product.sale_price)}</span> ×{" "}
-                        <QuantityValue milli={l.qtyMilli} unit={l.product.unit.name_ar} />
+                        <span className="ltr">{money(unitPrice(l))}</span> ×{" "}
+                        <QuantityValue milli={l.qtyMilli} unit={unitName(l)} />
                       </small>
                     </div>
                     <div className="qty-controls">

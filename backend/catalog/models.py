@@ -1,5 +1,6 @@
 """الكتالوج الأدنى للمسار الرأسي. التوسعة (الفئات، التسعير الجمعي، التاريخ) في المرحلة 3."""
 
+from django.conf import settings
 from django.db import models
 
 from backend.core.models import UUIDModel
@@ -14,8 +15,22 @@ class Unit(models.Model):
         db_table = "catalog_unit"
 
 
+class Category(UUIDModel):
+    name_ar = models.CharField(max_length=80, unique=True)
+    name_en = models.CharField(max_length=80, blank=True)
+    is_active = models.BooleanField(default=True)
+
+    class Meta:
+        db_table = "catalog_category"
+
+
 class Product(UUIDModel):
     sku = models.CharField(max_length=40, unique=True)
+    category = models.ForeignKey(
+        Category, null=True, blank=True, on_delete=models.PROTECT, related_name="products"
+    )
+    # رمز الصنف في باركود الموازين (PLU)؛ فريد إن وُجد
+    scale_plu = models.CharField(max_length=6, unique=True, null=True, blank=True)
     name_ar = models.CharField(max_length=160)
     name_en = models.CharField(max_length=160, blank=True)
     base_unit = models.ForeignKey(Unit, on_delete=models.PROTECT, related_name="+")
@@ -55,3 +70,32 @@ class Barcode(models.Model):
 
     class Meta:
         db_table = "catalog_barcode"
+
+
+class PriceSource(models.TextChoices):
+    MANUAL = "manual", "تعديل فردي"
+    IMPORT = "import", "استيراد"
+    BULK = "bulk", "إعادة تسعير جمعي"
+    BULK_REVERSAL = "bulk_reversal", "عكس إعادة تسعير"
+
+
+class PriceHistory(UUIDModel):
+    """كل تغيير لسعر بيع صنف أو وحدة بيع: القديم والجديد ومن ومتى ولماذا."""
+
+    product = models.ForeignKey(Product, on_delete=models.CASCADE, related_name="price_history")
+    product_unit = models.ForeignKey(
+        ProductUnit, null=True, blank=True, on_delete=models.CASCADE, related_name="price_history"
+    )
+    old_price = models.BigIntegerField()
+    new_price = models.BigIntegerField()
+    source = models.CharField(max_length=16, choices=PriceSource.choices)
+    reason = models.CharField(max_length=200, blank=True)
+    bulk_job_id = models.UUIDField(null=True, blank=True)  # BulkRepriceJob (يُضاف في 3أ)
+    changed_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+"
+    )
+    changed_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = "catalog_price_history"
+        ordering = ["-changed_at"]

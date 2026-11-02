@@ -141,19 +141,40 @@ class ProductsView(APIView):
 
 
 class ProductByBarcodeView(APIView):
+    """باركود صنف أو وحدة، أو باركود ميزان (EAN-13 ببادئة 2x) يعيد الكمية المضمّنة."""
+
     permission_classes = [P.roles(P.READ_ALL)]
 
     def get(self, request, code):
+        from backend.catalog import scale
+        from backend.core.models import Store
+
         bc = Barcode.objects.filter(code=code).select_related("product", "product_unit").first()
-        if bc is None:
+        if bc is not None and bc.product.is_active:
             return Response(
-                {"error": "not_found", "detail": "لم يُعثر على صنف بهذا الباركود"}, status=404
+                {
+                    **product_json(_products_qs().get(pk=bc.product_id)),
+                    "product_unit_id": str(bc.product_unit_id) if bc.product_unit_id else None,
+                }
             )
+        store = Store.objects.first()
+        if store is not None:
+            parsed = scale.parse(
+                code, store.scale_prefixes, store.scale_plu_digits, store.scale_value_mode
+            )
+            if parsed is not None:
+                product = _products_qs().filter(scale_plu=parsed.plu, is_active=True).first()
+                if product is not None:
+                    return Response(
+                        {
+                            **product_json(product),
+                            "product_unit_id": None,
+                            "scale": {"mode": parsed.mode, "value": parsed.value},
+                            "qty_milli": scale.qty_milli_for(parsed, product.sale_price),
+                        }
+                    )
         return Response(
-            {
-                **product_json(_products_qs().get(pk=bc.product_id)),
-                "product_unit_id": str(bc.product_unit_id) if bc.product_unit_id else None,
-            }
+            {"error": "not_found", "detail": "لم يُعثر على صنف بهذا الباركود"}, status=404
         )
 
 

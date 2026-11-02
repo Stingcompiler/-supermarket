@@ -2,6 +2,7 @@ from django.urls import path
 
 from . import views_auth as A
 from . import views_backup as B
+from . import views_catalog as C
 from . import views_store as S
 
 urlpatterns = [
@@ -18,6 +19,12 @@ urlpatterns = [
     path("permissions/", A.PermissionMatrixView.as_view()),
     path("products/", S.ProductsView.as_view()),
     path("products/barcode/<str:code>/", S.ProductByBarcodeView.as_view()),
+    path("products/<uuid:pk>/", C.ProductDetailView.as_view()),
+    path("products/<uuid:pk>/units/", C.ProductUnitsView.as_view()),
+    path("products/<uuid:pk>/units/<uuid:unit_id>/", C.ProductUnitDetailView.as_view()),
+    path("products/<uuid:pk>/barcodes/", C.BarcodesView.as_view()),
+    path("categories/", C.CategoriesView.as_view()),
+    path("settings/scale/", C.ScaleSettingsView.as_view()),
     path("customers/", S.CustomersView.as_view()),
     path("customers/<uuid:pk>/", S.CustomerDetailView.as_view()),
     path("customers/<uuid:pk>/statement/", S.CustomerStatementView.as_view()),

@@ -26,26 +26,60 @@ class _MemoryBackend:
             return self._data.pop(key, None) is not None
 
 
-class _KeyringBackend:
-    def set(self, key, value):
-        import keyring
+_MISSING = object()
 
-        keyring.set_password(SERVICE_NAME, key, value)
+
+class _KeyringBackend:
+    """مخزن النظام مع ذاكرة داخل العملية.
+
+    على macOS قد تطلب كل قراءة إذن المستخدم (تطبيق غير موقّع)، وعدة طلبات متزامنة تكدّس
+    نوافذ الإذن. لذا تُقرأ القيمة من النظام مرة واحدة لكل تشغيل، بقراءة واحدة في كل مرة،
+    وتُحفظ في الذاكرة (لا تُكتب في أي ملف). الرفض أو العطل يُعامل كغياب لهذا التشغيل
+    فلا تتكرر النوافذ؛ الحفظ والحذف يحدّثان الذاكرة.
+    """
+
+    def __init__(self, api=None):
+        self._api = api
+        self._cache: dict[str, object] = {}
+        self._lock = threading.Lock()
+
+    def _keyring(self):
+        if self._api is None:
+            import keyring
+
+            self._api = keyring
+        return self._api
+
+    def set(self, key, value):
+        with self._lock:
+            self._keyring().set_password(SERVICE_NAME, key, value)
+            self._cache[key] = value
 
     def get(self, key):
-        import keyring
-
-        return keyring.get_password(SERVICE_NAME, key)
+        with self._lock:
+            cached = self._cache.get(key, _MISSING)
+            if cached is not _MISSING:
+                return cached
+            try:
+                value = self._keyring().get_password(SERVICE_NAME, key)
+            except Exception:  # noqa: BLE001 — رفض المستخدم أو عطل المخزن = غائب لهذا التشغيل
+                value = None
+            self._cache[key] = value
+            return value
 
     def delete(self, key):
-        import keyring
-        from keyring.errors import PasswordDeleteError
-
-        try:
-            keyring.delete_password(SERVICE_NAME, key)
-            return True
-        except PasswordDeleteError:
-            return False
+        with self._lock:
+            api = self._keyring()
+            try:
+                from keyring.errors import PasswordDeleteError
+            except ImportError:  # pragma: no cover
+                PasswordDeleteError = Exception  # noqa: N806
+            self._cache[key] = None
+            try:
+                api.delete_password(SERVICE_NAME, key)
+                return True
+            except PasswordDeleteError:
+                return False
 
 
 _backend = None

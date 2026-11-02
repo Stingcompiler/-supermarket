@@ -1,11 +1,13 @@
 import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import { AlertProvider } from "./alerts";
 import { ConnectionGuard } from "./components/ConnectionGuard";
+import { ToastProvider } from "./components/kit";
 import { PosterBackground } from "./components/ui";
 import { t } from "./i18n";
 import { AlertsScreen } from "./screens/AlertsScreen";
 import { AuditScreen } from "./screens/AuditScreen";
 import { BackupCenter } from "./screens/BackupCenter";
+import { ComponentSheet } from "./screens/ComponentSheet";
 import { CustomersScreen } from "./screens/CustomersScreen";
 import { DashboardScreen } from "./screens/DashboardScreen";
 import { DebtReportsScreen } from "./screens/DebtReportsScreen";
@@ -97,6 +99,7 @@ function AppRoutes() {
       <Route path="/settings/identity" element={<IdentityScreen />} />
       <Route path="/settings/license" element={<LicenseScreen />} />
       <Route path="/settings/update" element={<UpdateScreen />} />
+      <Route path="/design/components" element={<ComponentSheet />} />
       {!readOnly && <Route path="/reader/open" element={<ReaderOpenScreen />} />}
       {!readOnly && <Route path="/restore" element={<RestoreWizard />} />}
       <Route path="*" element={<Navigate to={home} replace />} />
@@ -109,9 +112,11 @@ export function App() {
     <BrowserRouter>
       <SessionProvider>
         <AlertProvider>
-          <ConnectionGuard>
-            <AppRoutes />
-          </ConnectionGuard>
+          <ToastProvider>
+            <ConnectionGuard>
+              <AppRoutes />
+            </ConnectionGuard>
+          </ToastProvider>
         </AlertProvider>
       </SessionProvider>
     </BrowserRouter>

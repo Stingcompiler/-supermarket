@@ -48,7 +48,7 @@ export function MetricCard(props: {
   return (
     <div className="metric" data-tone={props.tone ?? "normal"}>
       <div className="metric-label">{props.label}</div>
-      <div className="metric-value">{props.value}</div>
+      <div className="metric-value money-fit">{props.value}</div>
       <div className="metric-note">{props.note}</div>
       {props.action}
     </div>

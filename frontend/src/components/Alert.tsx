@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 
-type Tone = "success" | "warning" | "danger";
+type Tone = "success" | "warning" | "danger" | "info";
 
 /** الدلالة لا تعتمد على اللون وحده: العنوان نص صريح، والدور يُعلن للقارئ الآلي. */
 export function Alert({

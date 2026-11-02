@@ -122,6 +122,7 @@ export function AppShell({
         { to: "/settings/license", label: "nav.license", show: isSupervisor(user) },
         { to: "/settings/update", label: "nav.update", show: isSupervisor(user) },
         { to: "/settings/preferences", label: "nav.preferences" },
+        { to: "/design/components", label: "nav.components", show: isSupervisor(user) },
       ],
     },
   ];

@@ -73,9 +73,22 @@
   --radius-card: 8px;
   --radius-dialog: 16px;
   --radius-pill: 18px;
-  --control-height: 40px;
+  /* الارتفاعات والمقاسات (وثيقة التصميم 7.4) */
+  --control-sm: 38px; /* زر صغير */
+  --control-height: 44px; /* زر/حقل عادي (38–44) */
+  --control-lg: 52px; /* زر الدفع الرئيسي (52–56) */
+  --row-height: 48px; /* صف جدول (44–52) */
   --header-height: 60px;
   --footer-height: 32px;
+  --shift-bar-height: 64px;
+  --sidebar-width: 232px;
+  --invoice-panel-width: 360px;
+  --payment-panel-width: 380px;
+  --product-tile-height: 156px;
+  --fs-invoice-total: 28px;
+  --lh-invoice-total: 36px;
+  --fs-money-min: 16px; /* المبالغ تصغر حتى هنا ثم تلتف؛ لا قص (القسم 11.1) */
+  --toast-ms: 6000;
   --focus-ring: 0 0 0 3px rgba(2, 132, 199, 0.12);
 
   /* الحركة */
@@ -101,6 +114,9 @@
   --primary-soft: #1d3a33;
   --primary-ink: #9ee6cc;
   --primary-border: #3f7f6b;
+
+  /* نص الخطأ على الأسطح الداكنة (الدلالة نفسها، بإضاءة تحقق التباين ≥ 4.5) */
+  --danger-text: #ff8a80;
 
   --sidebar-bg: linear-gradient(180deg, #0d131a, #0a0f15);
   --sidebar-active-shadow: 0 6px 16px rgba(120, 213, 181, 0.25);

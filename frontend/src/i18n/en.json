@@ -995,5 +995,16 @@
   "pos.discountNeedsApproval": "Above your limit — needs supervisor approval",
   "pos.discountInvalid": "The discount must be a whole amount no larger than the total",
   "pos.discountTitle": "Approve a discount above the limit",
-  "pos.discountBody": "The discount is above your role's limit. A supervisor approves it with their PIN and a reason, and their name is recorded with the invoice."
+  "pos.discountBody": "The discount is above your role's limit. A supervisor approves it with their PIN and a reason, and their name is recorded with the invoice.",
+  "nav.settings": "Settings",
+  "settings.body.preferences": "Your language and the app's appearance (light or dark).",
+  "settings.body.identity": "Store name, logo, welcome text and receipt language.",
+  "settings.body.staff": "Staff, their PINs, role permissions and discount limits.",
+  "settings.body.system": "Printer, paper size, scale barcodes and store settings.",
+  "settings.body.sounds": "The sound, volume and mute for each alert level.",
+  "settings.body.alerts": "All active and resolved alerts.",
+  "settings.body.audit": "The log of sensitive operations: who did what and when.",
+  "settings.body.license": "License status and installing a license file.",
+  "settings.body.update": "Current version, how to update, and update history.",
+  "settings.body.components": "The tokens and components sheet for design review."
 }

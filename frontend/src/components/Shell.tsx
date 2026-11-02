@@ -1,12 +1,12 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { Link, NavLink, useNavigate } from "react-router-dom";
+import { Link, NavLink, useLocation, useNavigate } from "react-router-dom";
 import { useAlerts } from "../alerts";
 import { AlertsMenu } from "./AlertsMenu";
 import { QuickPrefs } from "./QuickPrefs";
 import { dateTime } from "../format";
 import { get, post } from "../http";
 import { t, type MessageKey } from "../i18n";
-import { can, isSupervisor, useSession } from "../session";
+import { can, useSession } from "../session";
 import { Button } from "./Button";
 import { Footer } from "./Footer";
 
@@ -15,7 +15,11 @@ interface NavItem {
   label: MessageKey;
   badge?: number;
   show?: boolean;
+  match?: string[]; // مسارات أخرى تجعل العنصر نشطاً
 }
+
+/** صفحات خلف «الإعدادات»: العنصر نشط فيها كلها. */
+export const SETTINGS_PATHS = ["/settings", "/staff", "/audit", "/system", "/design", "/alerts"];
 
 /** شريط دائم للتنبيهات المانعة (امتلاء القرص…) حتى يزول السبب. */
 export function BlockingBanner() {
@@ -69,9 +73,9 @@ export function AppShell({
 }) {
   const { user, status, readOnly, logout } = useSession();
   const navigate = useNavigate();
+  const { pathname } = useLocation();
   const [overdue, setOverdue] = useState(0);
   const [lastBackup, setLastBackup] = useState<string | null>(null);
-  const alerts = useAlerts();
 
   useEffect(() => {
     get<{ overdue: { customers: number }; last_backup: { at: string } | null }>("/api/dashboard/")
@@ -82,6 +86,8 @@ export function AppShell({
       .catch(() => undefined);
   }, []);
 
+  // وثيقة التصميم 8: أربعة أقسام وعناصر قليلة تتسع في النافذة؛ كل الإعدادات خلف «الإعدادات»،
+  // والتنبيهات في جرس الرأس.
   const sections: { label: MessageKey; items: NavItem[] }[] = [
     {
       label: "nav.section.main",
@@ -97,8 +103,8 @@ export function AppShell({
     {
       label: "nav.section.sales",
       items: [
+        { to: "/sales", label: "nav.sales" },
         { to: "/customers", label: "nav.customers", badge: overdue },
-        { to: "/reports", label: "nav.reports" },
       ],
     },
     {
@@ -114,17 +120,9 @@ export function AppShell({
       label: "nav.section.admin",
       items: [
         { to: "/shift", label: "nav.shift" },
-        { to: "/alerts", label: "nav.alerts", badge: alerts.unread },
+        { to: "/reports", label: "nav.reports" },
         { to: "/backup", label: "nav.backup" },
-        { to: "/staff", label: "nav.staff", show: isSupervisor(user) },
-        { to: "/audit", label: "nav.audit", show: can(user, "audit.view") },
-        { to: "/system", label: "nav.system", show: isSupervisor(user) },
-        { to: "/settings/sounds", label: "nav.sounds", show: can(user, "settings.identity") },
-        { to: "/settings/identity", label: "nav.identity", show: isSupervisor(user) },
-        { to: "/settings/license", label: "nav.license", show: isSupervisor(user) },
-        { to: "/settings/update", label: "nav.update", show: isSupervisor(user) },
-        { to: "/settings/preferences", label: "nav.preferences" },
-        { to: "/design/components", label: "nav.components", show: isSupervisor(user) },
+        { to: "/settings", label: "nav.settings", match: SETTINGS_PATHS },
       ],
     },
   ];
@@ -177,18 +175,25 @@ export function AppShell({
               {s.items
                 .filter((i) => i.show !== false)
                 .map((i) => (
-                  <NavLink key={i.to} to={i.to} className="sidebar-item">
+                  <NavLink
+                    key={i.to}
+                    to={i.to}
+                    className={({ isActive }) =>
+                      isActive || i.match?.some((m) => pathname.startsWith(m))
+                        ? "sidebar-item active"
+                        : "sidebar-item"
+                    }
+                  >
                     <span>{t(i.label)}</span>
                     {!!i.badge && <span className="sidebar-badge ltr">{i.badge}</span>}
                   </NavLink>
                 ))}
             </div>
           ))}
-          <div className="sidebar-backup">
-            <div className="sidebar-section-title">{t("nav.lastBackup")}</div>
-            <div className="ltr">{lastBackup ? dateTime(lastBackup) : t("nav.noBackup")}</div>
-            <NavLink to="/backup">{t("nav.backup")}</NavLink>
-          </div>
+          <NavLink to="/backup" className="sidebar-backup">
+            <span className="sidebar-section-title">{t("nav.lastBackup")}</span>
+            <span className="ltr">{lastBackup ? dateTime(lastBackup) : t("nav.noBackup")}</span>
+          </NavLink>
         </nav>
         <main className="content">{children}</main>
       </div>

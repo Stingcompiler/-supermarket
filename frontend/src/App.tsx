@@ -27,6 +27,7 @@ import { ReportsScreen } from "./screens/ReportsScreen";
 import { RepriceScreen } from "./screens/RepriceScreen";
 import { SaleDetailScreen, SalesScreen } from "./screens/SalesScreen";
 import { RestoreWizard } from "./screens/RestoreWizard";
+import { SettingsScreen } from "./screens/SettingsScreen";
 import { SetupWizard } from "./screens/SetupWizard";
 import { ShiftScreen } from "./screens/ShiftScreen";
 import { SoundsScreen } from "./screens/SoundsScreen";
@@ -95,6 +96,7 @@ function AppRoutes() {
       <Route path="/reprice" element={<RepriceScreen />} />
       <Route path="/audit" element={<AuditScreen />} />
       <Route path="/alerts" element={<AlertsScreen />} />
+      <Route path="/settings" element={<SettingsScreen />} />
       <Route path="/settings/sounds" element={<SoundsScreen />} />
       <Route path="/settings/preferences" element={<PreferencesScreen />} />
       <Route path="/settings/identity" element={<IdentityScreen />} />

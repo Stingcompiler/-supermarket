@@ -553,6 +553,7 @@
   "تعذر تشغيل lp: {0}": "Could not run lp: {0}",
   "تعذر فتح القاعدة: {0}": "Could not open the database: {0}",
   "تعذّر أخذ نسخة أمان من الحالة الحالية؛ لم تُمس القاعدة: {0}": "Could not take a safety backup of the current state; the database was not touched: {0}",
+  "تعذّر تحديث قاعدة البيانات وأُعيدت كما كانت قبل التحديث. نسخة الأمان: {0}": "The database could not be updated and was put back as it was before the update. Safety copy: {0}",
   "تُجوهلت الصفوف بعد {0}": "Rows after {0} were ignored",
   "جرد {0}": "Stock count {0}",
   "خطأ في الوجهة: {0}": "Destination error: {0}",

@@ -1,0 +1,119 @@
+"""التحديث اليدوي (أمر العمل 10، المرحلة 6): نسخة أمان قبل أي ترحيل، ورجوع كامل إن فشل.
+
+يُثبَّت الإصدار الجديد فوق القديم؛ مجلد البيانات خارج مجلد التطبيق فيبقى كما هو. عند أول تشغيل
+للإصدار الجديد: إن وُجدت ترحيلات معلّقة على قاعدة فيها بيانات، تؤخذ لقطة SQLite مُتحقَّق منها،
+ثم يُرحَّل؛ وإن فشل الترحيل تُعاد القاعدة من اللقطة ويُرفع خطأ واضح ولا يعمل التطبيق على قاعدة
+نصف مرحَّلة. كل محاولة تُسجَّل في `upgrade.json` (لشاشة «التحديث»).
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import os
+import shutil
+from pathlib import Path
+
+from django.utils import timezone
+
+from backend.platform import paths
+
+log = logging.getLogger(__name__)
+HISTORY_LIMIT = 20
+
+
+class UpgradeError(RuntimeError):
+    pass
+
+
+def pending_migrations() -> list[str]:
+    from django.db import connections
+    from django.db.migrations.executor import MigrationExecutor
+
+    executor = MigrationExecutor(connections["default"])
+    plan = executor.migration_plan(executor.loader.graph.leaf_nodes())
+    return [f"{m.app_label}.{m.name}" for m, backwards in plan if not backwards]
+
+
+def _has_data(db: Path) -> bool:
+    """قاعدة فيها جداول التطبيق (ليست تثبيتاً جديداً فارغاً)."""
+    if not db.exists() or db.stat().st_size == 0:
+        return False
+    import sqlite3
+
+    conn = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
+    try:
+        row = conn.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='django_migrations'"
+        ).fetchone()
+        return row is not None
+    finally:
+        conn.close()
+
+
+def _history_path() -> Path:
+    return paths.data_dir() / "upgrade.json"
+
+
+def history() -> list[dict]:
+    try:
+        return json.loads(_history_path().read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+
+
+def _record(entry: dict) -> None:
+    items = ([entry] + history())[:HISTORY_LIMIT]
+    tmp = _history_path().with_suffix(".tmp")
+    tmp.write_text(json.dumps(items, ensure_ascii=False, indent=1), encoding="utf-8")
+    os.replace(tmp, _history_path())
+
+
+def _restore(safety: Path, db: Path) -> None:
+    from django.db import connections
+
+    connections.close_all()
+    for leftover in (Path(str(db) + "-wal"), Path(str(db) + "-shm")):
+        leftover.unlink(missing_ok=True)
+    tmp = db.with_suffix(".restoring")
+    shutil.copyfile(safety, tmp)
+    os.replace(tmp, db)
+
+
+def migrate_with_safety(migrate=None, app_version: str = "") -> dict:
+    """يُستدعى من launcher بدل `migrate` المباشر. يعيد ملخص ما حدث."""
+    from django.core.management import call_command
+    from django.db import connections
+
+    from backend.backup.snapshot import snapshot_database
+
+    migrate = migrate or (lambda: call_command("migrate", interactive=False, verbosity=0))
+    db = paths.db_path()
+    pending = pending_migrations()
+    if not pending:
+        return {"result": "up_to_date", "pending": []}
+    if not _has_data(db):
+        migrate()  # تثبيت جديد: لا بيانات لحمايتها
+        return {"result": "fresh_install", "pending": pending}
+
+    stamp = timezone.now().strftime("%Y%m%d-%H%M%S")
+    safety = paths.backups_dir() / f"safety-before-update-{stamp}.db"
+    connections.close_all()
+    snapshot_database(db, safety)  # لقطة متسقة + فحص سلامة؛ تفشل قبل أي ترحيل
+    entry = {
+        "at": timezone.now().isoformat(),
+        "app_version": app_version,
+        "pending": pending,
+        "safety_copy": str(safety),
+    }
+    try:
+        migrate()
+    except Exception as exc:
+        log.exception("migration failed; restoring safety copy %s", safety)
+        _restore(safety, db)
+        _record({**entry, "result": "rolled_back", "error": str(exc)[:300]})
+        raise UpgradeError(
+            f"تعذّر تحديث قاعدة البيانات وأُعيدت كما كانت قبل التحديث. نسخة الأمان: {safety}"
+        ) from exc
+    _record({**entry, "result": "migrated"})
+    return {"result": "migrated", "pending": pending, "safety_copy": str(safety)}

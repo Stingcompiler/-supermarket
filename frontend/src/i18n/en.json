@@ -824,5 +824,21 @@
   "license.installHint": "Choose the .raflicense file sent by Sting Systems. Send the installation ID above when requesting a license tied to this computer.",
   "license.tooBig": "The license file is larger than expected",
   "license.ownerOnly": "Only the owner can install a license.",
-  "dash.unlicensed": "This copy is not licensed yet. Selling works fully; contact Sting Systems for a license."
+  "dash.unlicensed": "This copy is not licensed yet. Selling works fully; contact Sting Systems for a license.",
+  "nav.update": "Updates",
+  "update.title": "Updates",
+  "update.version": "Version",
+  "update.schema": "Data schema version",
+  "update.howTitle": "How to update the app",
+  "update.step1": "Take a backup to the USB drive from the backup centre.",
+  "update.step2": "Close the app and run the new version's installer over the old one. Store data is in a separate folder the installer does not touch.",
+  "update.step3": "Open the app: it takes a safety copy of the database automatically before upgrading it.",
+  "update.step4": "If the upgrade fails, the database is put back as it was and a clear reason is shown; contact Sting Systems with the safety copy's name.",
+  "update.history": "Update history",
+  "update.none": "The app has not been updated on this computer yet",
+  "update.at": "Time",
+  "update.result": "Result",
+  "update.safety": "Safety copy",
+  "update.result.migrated": "Succeeded",
+  "update.result.rolled_back": "Failed, database restored"
 }

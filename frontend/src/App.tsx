@@ -29,6 +29,7 @@ import { ShiftScreen } from "./screens/ShiftScreen";
 import { SoundsScreen } from "./screens/SoundsScreen";
 import { StaffScreen } from "./screens/StaffScreen";
 import { SupplierScreen } from "./screens/SupplierScreen";
+import { UpdateScreen } from "./screens/UpdateScreen";
 import { StartScreen } from "./screens/StartScreen";
 import { StatementScreen } from "./screens/StatementScreen";
 import { SystemScreen } from "./screens/SystemScreen";
@@ -95,6 +96,7 @@ function AppRoutes() {
       <Route path="/settings/preferences" element={<PreferencesScreen />} />
       <Route path="/settings/identity" element={<IdentityScreen />} />
       <Route path="/settings/license" element={<LicenseScreen />} />
+      <Route path="/settings/update" element={<UpdateScreen />} />
       {!readOnly && <Route path="/reader/open" element={<ReaderOpenScreen />} />}
       {!readOnly && <Route path="/restore" element={<RestoreWizard />} />}
       <Route path="*" element={<Navigate to={home} replace />} />

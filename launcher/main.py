@@ -116,7 +116,17 @@ def start_backend(watch: Stopwatch) -> tuple[LocalServer, str]:
     runtime.set_boot_secret(secret)
     django.setup()
     watch.mark("django.setup")
-    call_command("migrate", interactive=False, verbosity=0)
+    from backend.core.upgrade import UpgradeError, migrate_with_safety
+    from backend.core.version import app_version
+
+    try:
+        # تحديث يدوي: نسخة أمان قبل أي ترحيل معلّق، ورجوع كامل إن فشل
+        upgrade = migrate_with_safety(
+            lambda: call_command("migrate", interactive=False, verbosity=0), app_version()
+        )
+    except UpgradeError as exc:
+        raise RuntimeError(str(exc)) from exc
+    log.info("database: %s", upgrade["result"])
     watch.mark("migrate")
 
     from django.core.wsgi import get_wsgi_application

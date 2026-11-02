@@ -14,6 +14,7 @@ from . import views_license as LI
 from . import views_posting3 as P3
 from . import views_reports as RP
 from . import views_store as S
+from . import views_update as UP
 
 urlpatterns = [
     path("status/", A.StatusView.as_view()),
@@ -108,6 +109,7 @@ urlpatterns = [
     path("identity/", ID.PublicIdentityView.as_view()),
     path("identity/<str:kind>/", ID.IdentityImageView.as_view()),
     path("license/", LI.LicenseView.as_view()),
+    path("system/update/", UP.UpdateInfoView.as_view()),
     path("alerts/", AL.AlertListView.as_view()),
     path("alerts/feed/", AL.AlertFeedView.as_view()),
     path("alerts/run/", AL.AlertRunView.as_view()),

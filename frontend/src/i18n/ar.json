@@ -445,5 +445,22 @@
   "scale.mode": "القيمة المضمّنة",
   "scale.weight": "وزن بالجرام",
   "scale.price": "سعر بالجنيه",
-  "scale.save": "حفظ إعدادات الميزان"
+  "scale.save": "حفظ إعدادات الميزان",
+  "import.title": "استيراد الأصناف (CSV)",
+  "import.open": "استيراد CSV",
+  "import.file": "ملف CSV",
+  "import.paste": "أو الصق محتوى الملف هنا",
+  "import.template": "عرض نموذج الأعمدة",
+  "import.preview": "معاينة",
+  "import.commit": "استيراد الصفوف الصالحة",
+  "import.valid": "صالح",
+  "import.error": "خطأ",
+  "import.duplicate": "مكرر",
+  "import.line": "السطر",
+  "import.problems": "الملاحظات",
+  "import.done": "تم الاستيراد",
+  "import.created": "أصناف أُنشئت",
+  "import.skipped": "أسطر لم تُستورد",
+  "import.nothing": "لا صفوف صالحة.",
+  "import.hint": "المعاينة لا تغيّر شيئاً. عند الاستيراد يُعاد التحقق في الخادم ويُستورد الصالح فقط دفعة واحدة."
 }

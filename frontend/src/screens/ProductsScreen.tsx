@@ -46,7 +46,12 @@ export function ProductsScreen() {
     <AppShell
       title={t("product.title")}
       actions={
-        canAdd ? <Button onClick={() => setAdding(true)}>{t("product.add")}</Button> : undefined
+        canAdd ? (
+          <>
+            <Button onClick={() => navigate("/products/import")}>{t("import.open")}</Button>
+            <Button onClick={() => setAdding(true)}>{t("product.add")}</Button>
+          </>
+        ) : undefined
       }
     >
       <FilterPills

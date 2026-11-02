@@ -3,6 +3,7 @@ from django.urls import path
 from . import views_auth as A
 from . import views_backup as B
 from . import views_catalog as C
+from . import views_import as I
 from . import views_store as S
 
 urlpatterns = [
@@ -24,6 +25,9 @@ urlpatterns = [
     path("products/<uuid:pk>/units/<uuid:unit_id>/", C.ProductUnitDetailView.as_view()),
     path("products/<uuid:pk>/barcodes/", C.BarcodesView.as_view()),
     path("categories/", C.CategoriesView.as_view()),
+    path("import/products/template/", I.ImportTemplateView.as_view()),
+    path("import/products/preview/", I.ImportPreviewView.as_view()),
+    path("import/products/commit/", I.ImportCommitView.as_view()),
     path("settings/scale/", C.ScaleSettingsView.as_view()),
     path("customers/", S.CustomersView.as_view()),
     path("customers/<uuid:pk>/", S.CustomerDetailView.as_view()),

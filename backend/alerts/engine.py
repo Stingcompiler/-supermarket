@@ -404,6 +404,7 @@ def on_sale_posted(sale, result: dict, actor) -> None:
                     "debt_after": result.get("debt_after"),
                     "credit_limit": result.get("credit_limit"),
                     "approved_by": approver.display_name if approver else "",
+                    "reason": result.get("approval_reason", ""),
                 },
                 target_user_id=str(actor.id),
             ),

@@ -770,7 +770,7 @@ input.search {
 }
 .sidebar-badge {
   background: var(--danger-dot);
-  color: var(--on-primary);
+  color: var(--on-strong);
   border-radius: var(--radius-pill);
   font-size: var(--fs-hint);
   padding: 0 var(--space-2);
@@ -922,7 +922,7 @@ input.search {
   gap: var(--space-5);
   padding-inline: var(--space-5);
   background: var(--shift-bar-bg);
-  color: var(--on-primary);
+  color: var(--on-strong);
 }
 .shift-bar .currency {
   color: var(--shift-bar-subtle);
@@ -1575,7 +1575,7 @@ a.btn {
   border-color: var(--primary);
   box-shadow: var(--focus-ring);
 }
-.kbd {
+.search-field .kbd {
   position: absolute;
   inset-inline-end: var(--space-2);
   font-size: var(--fs-hint);
@@ -1793,4 +1793,13 @@ textarea:focus-visible {
   font-size: var(--fs-small);
   line-height: var(--lh-small);
   color: var(--text-secondary);
+}
+
+/* داخل التنبيهات والشارات (خلفيات الدلالة الفاتحة الثابتة في الثيمين) يتبع رمز العملة لون الدلالة */
+.alert .currency,
+.alert .hint,
+.badge .currency,
+.blocking-error .currency {
+  color: inherit;
+  opacity: 0.8;
 }

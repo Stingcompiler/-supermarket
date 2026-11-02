@@ -3,6 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { Alert } from "../../components/Alert";
 import { Button } from "../../components/Button";
 import { Footer } from "../../components/Footer";
+import { ProgressStage } from "../../components/kit";
 import {
   BigAmountInput,
   Dialog,
@@ -173,7 +174,7 @@ export function PosScreen() {
     searchRef.current?.focus();
   };
 
-  const submit = async (supervisor?: { username: string; pin: string }) => {
+  const submit = async (supervisor?: { username: string; pin: string; reason: string }) => {
     if (!lines.length) return;
     if (!p.valid) return setPhase({ kind: "failed", detail: t("pos.paymentsMismatch") });
     if ((p.credit > 0 || p.bank > 0) && !customer)
@@ -452,6 +453,9 @@ export function PosScreen() {
                 >
                   {print.kind === "failed" ? t("pos.reprint") : t("pos.print")}
                 </Button>
+                <Button variant="text" onClick={() => navigate(`/sales/${phase.sale.id}`)}>
+                  {t("pos.viewInvoice")}
+                </Button>
                 <Button variant="primary" size="lg" autoFocus onClick={resetSale}>
                   {t("pos.newSale")}
                 </Button>
@@ -611,9 +615,11 @@ export function PosScreen() {
                 </p>
               )}
               {phase.kind === "checking" && (
-                <Alert tone="warning" title={t("pos.checking")}>
-                  <p className="ltr">{phase.detail}</p>
-                </Alert>
+                <div className="alert" data-tone="warning">
+                  <ProgressStage stage={t("pos.checking")} percent={null} />
+                  <p className="hint">{t("pos.checkingHint")}</p>
+                  <p className="hint ltr">{phase.detail}</p>
+                </div>
               )}
               {phase.kind === "failed" && (
                 <Alert tone="danger" title={t("pos.failed")}>
@@ -764,10 +770,10 @@ function CustomerPicker(props: {
   );
 }
 
-function SupervisorApproval(props: {
+export function SupervisorApproval(props: {
   reason: "credit" | "negative";
   onClose: () => void;
-  onApprove: (s: { username: string; pin: string }) => void;
+  onApprove: (s: { username: string; pin: string; reason: string }) => void;
   busy: boolean;
   error: string | null;
 }) {
@@ -776,6 +782,7 @@ function SupervisorApproval(props: {
   );
   const [username, setUsername] = useState("");
   const [pin, setPin] = useState("");
+  const [reason, setReason] = useState("");
   useEffect(() => {
     get<{ username: string; display_name: string; role: string }[]>("/api/auth/users/")
       .then((u) => {
@@ -798,8 +805,9 @@ function SupervisorApproval(props: {
           </Button>
           <Button
             variant="primary"
-            disabled={props.busy || !pin}
-            onClick={() => props.onApprove({ username, pin })}
+            disabled={props.busy || !pin || !reason.trim()}
+            loading={props.busy}
+            onClick={() => props.onApprove({ username, pin, reason: reason.trim() })}
           >
             {t("pos.supervisorApprove")}
           </Button>
@@ -824,12 +832,18 @@ function SupervisorApproval(props: {
         value={pin}
         onChange={(e) => setPin(e.target.value)}
       />
+      <Field
+        label={t("pos.supervisorReason")}
+        value={reason}
+        maxLength={200}
+        onChange={(e) => setReason(e.target.value)}
+      />
       <InlineError message={props.error} />
     </Dialog>
   );
 }
 
-function WeighDialog(props: {
+export function WeighDialog(props: {
   product: Product;
   onClose: () => void;
   onAdd: (milli: number) => void;

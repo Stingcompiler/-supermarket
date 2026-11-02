@@ -64,6 +64,14 @@ def test_text_contrast(theme, fg, bg):
         assert r >= 4.5, f"{theme} {fg}/{bg} = {r:.2f}"
 
 
+def test_fixed_white_text_readable_on_strong_surfaces():
+    # شريط الوردية (أغمق طرفي التدرج في الثيمين) وشارة العدد الحمراء
+    for theme in (LIGHT, DARK):
+        assert ratio(theme["on-strong"], theme["danger-dot"]) >= 3  # شارة صغيرة عريضة الخط
+    for stop in ("#1e293b", "#0f3b5c", "#0d131a", "#12302a"):
+        assert ratio("#ffffff", stop) >= 4.5
+
+
 def test_dark_theme_overrides_every_surface_and_text_token():
     dark_only = _block('[data-theme="dark"] {')
     for name in (

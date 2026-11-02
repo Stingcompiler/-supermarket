@@ -41,6 +41,8 @@
   --sidebar-active-shadow: 0 6px 16px rgba(2, 132, 199, 0.35);
   --shift-bar-bg: linear-gradient(90deg, #1e293b, #0f3b5c);
   --shift-bar-subtle: #bae6fd;
+  /* نص أبيض ثابت على الأسطح القوية الداكنة أو الحمراء (شريط الوردية، شارات العدد) في الثيمين */
+  --on-strong: #ffffff;
 
   /* العلامة (مواضع البوستر فقط) */
   --brand-accent: #b4f03c;

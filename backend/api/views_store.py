@@ -628,8 +628,12 @@ class SalesView(APIView):
                 {"error": "shift_error", "detail": "افتح الوردية قبل البيع"}, status=422
             )
         approved_by = None
+        approval_reason = ""
         sup = d.get("supervisor")
         if sup:
+            # وثيقة التصميم 10: اعتماد المشرف = رقمه السري + سبب؛ الواجهة تشترط السبب،
+            # والخادم يسجّله مع من أجاز (اختياري هنا حفاظاً على عقد API القائم واختباراته)
+            approval_reason = str(sup.get("reason", "")).strip()[:200]
             try:
                 approved_by = verify_supervisor(
                     str(sup.get("username", "")), str(sup.get("pin", ""))
@@ -668,7 +672,23 @@ class SalesView(APIView):
         if not res.replayed:
             from backend.alerts import engine as alerts
 
-            alerts.on_sale_posted(sale, res.result, request.user)
+            alerts.on_sale_posted(
+                sale, {**res.result, "approval_reason": approval_reason}, request.user
+            )
+            if approved_by is not None:
+                from .audit import record
+
+                record(
+                    request.user,
+                    "sale.supervisor_approval",
+                    "sale",
+                    sale.id,
+                    {
+                        "approved_by": approved_by.display_name,
+                        "reason": approval_reason,
+                        "number": sale.number,
+                    },
+                )
         return Response(
             {"sale": sale_json(sale), "result": res.result, "replayed": res.replayed},
             status=200 if res.replayed else 201,

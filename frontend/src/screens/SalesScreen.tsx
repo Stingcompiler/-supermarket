@@ -139,8 +139,8 @@ export function SaleDetailScreen() {
     const rest = value - r;
     setSplit({
       reduce: r ? String(r) : "",
-      cash: info.has_customer ? "" : String(rest),
-      credit: info.has_customer ? String(rest) : "",
+      cash: !info.has_customer && rest ? String(rest) : "",
+      credit: info.has_customer && rest ? String(rest) : "",
     });
   };
 

@@ -1953,3 +1953,8 @@ textarea:focus-visible {
     display: block;
   }
 }
+
+.pos-discount {
+  display: grid;
+  gap: var(--space-1);
+}

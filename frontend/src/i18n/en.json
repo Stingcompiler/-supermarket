@@ -989,5 +989,11 @@
   "identity.sourceTooBig": "The image is larger than 15 MB",
   "sounds.restoreDefault": "Restore default",
   "shift.printSummary": "Print shift summary",
-  "stmt.printA4": "Print statement"
+  "stmt.printA4": "Print statement",
+  "pos.discount": "Invoice discount",
+  "pos.discountYourLimit": "Your limit without approval:",
+  "pos.discountNeedsApproval": "Above your limit — needs supervisor approval",
+  "pos.discountInvalid": "The discount must be a whole amount no larger than the total",
+  "pos.discountTitle": "Approve a discount above the limit",
+  "pos.discountBody": "The discount is above your role's limit. A supervisor approves it with their PIN and a reason, and their name is recorded with the invoice."
 }

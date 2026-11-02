@@ -989,5 +989,11 @@
   "identity.sourceTooBig": "الصورة أكبر من 15 ميجابايت",
   "sounds.restoreDefault": "استعادة الافتراضي",
   "shift.printSummary": "طباعة ملخص الوردية",
-  "stmt.printA4": "طباعة كشف الحساب"
+  "stmt.printA4": "طباعة كشف الحساب",
+  "pos.discount": "خصم الفاتورة",
+  "pos.discountYourLimit": "حدّك دون اعتماد:",
+  "pos.discountNeedsApproval": "فوق حدّك — يحتاج اعتماد مشرف",
+  "pos.discountInvalid": "الخصم عدد صحيح لا يتجاوز الإجمالي",
+  "pos.discountTitle": "اعتماد خصم فوق الحد",
+  "pos.discountBody": "الخصم أكبر من حد دورك. يعتمده مشرف برقمه السري وسبب، ويُسجَّل اسمه مع الفاتورة."
 }

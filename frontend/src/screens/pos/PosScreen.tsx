@@ -73,7 +73,10 @@ export function PosScreen() {
   const [held, setHeld] = useState<Held[]>([]);
   const [dialog, setDialog] = useState<DialogState>(null);
   const [locked, setLocked] = useState<string | null>(null);
-  const [supervisorReason, setSupervisorReason] = useState<"credit" | "negative">("credit");
+  const [supervisorReason, setSupervisorReason] = useState<"credit" | "negative" | "discount">(
+    "credit",
+  );
+  const [discountText, setDiscountText] = useState("");
   // الرصيد المقدم للعميل يُستخدم افتراضياً إن وُجد؛ الخادم يطبّقه ويحسب الأرقام النهائية
   const [useCredit, setUseCredit] = useState(true);
   const searchRef = useRef<HTMLInputElement>(null);
@@ -94,7 +97,15 @@ export function PosScreen() {
     loadShift();
   }, [loadProducts, loadShift]);
 
-  const total = cartTotal(lines);
+  // خصم الفاتورة (أمر العمل 6.3): الخادم يفرض حد الدور؛ هنا عرض الحد وتوجيه الاعتماد فقط
+  const gross = cartTotal(lines);
+  const discountRaw = discountText.trim() ? parseAmount(discountText) : 0;
+  const discountInvalid = discountRaw === null || discountRaw > gross;
+  const discount = discountInvalid ? 0 : (discountRaw ?? 0);
+  const limitPermille = user?.discount_limit_permille ?? 0;
+  const discountLimit = Math.floor((gross * limitPermille) / 1000);
+  const discountOverLimit = discount > 0 && limitPermille < 1000 && discount > discountLimit;
+  const total = gross - discount;
   const cashGiven = cashText.trim() ? parseAmount(cashText) : null;
   const bankGiven = bankText.trim() ? parseAmount(bankText) : null;
   const p = plan(total, methods, cashGiven, bankGiven);
@@ -164,6 +175,7 @@ export function PosScreen() {
 
   const resetSale = () => {
     setLines([]);
+    setDiscountText("");
     setCustomer(null);
     setMethods(new Set(["cash"]));
     setCashText("");
@@ -177,6 +189,7 @@ export function PosScreen() {
 
   const submit = async (supervisor?: { username: string; pin: string; reason: string }) => {
     if (!lines.length) return;
+    if (discountInvalid) return setPhase({ kind: "failed", detail: t("pos.discountInvalid") });
     if (!p.valid) return setPhase({ kind: "failed", detail: t("pos.paymentsMismatch") });
     if ((p.credit > 0 || p.bank > 0) && !customer)
       return setPhase({ kind: "failed", detail: t("pos.creditNeedsCustomer") });
@@ -196,6 +209,7 @@ export function PosScreen() {
         { method: "credit", amount: p.credit },
       ].filter((x) => x.amount > 0),
       customer_id: customer?.id ?? null,
+      discount,
       supervisor,
     };
     setPhase({ kind: "submitting" });
@@ -216,6 +230,12 @@ export function PosScreen() {
       } catch (err) {
         if (err instanceof HttpError && err.status !== null) {
           keyRef.current = null;
+          if (err.code === "discount_over_limit" && !supervisor) {
+            setSupervisorReason("discount");
+            setPhase({ kind: "idle" });
+            setDialog("supervisor");
+            return;
+          }
           if (err.code === "credit_limit_exceeded" && !supervisor) {
             setSupervisorReason("credit");
             setPhase({ kind: "idle" });
@@ -536,6 +556,27 @@ export function PosScreen() {
                   </div>
                 ))}
               </div>
+              {lines.length > 0 && (
+                <div className="pos-discount">
+                  <Field
+                    label={t("pos.discount")}
+                    className="ltr"
+                    inputMode="numeric"
+                    value={discountText}
+                    disabled={busy}
+                    error={discountInvalid ? t("pos.discountInvalid") : undefined}
+                    hint={
+                      limitPermille >= 1000
+                        ? undefined
+                        : `${t("pos.discountYourLimit")} ${money(discountLimit)}`
+                    }
+                    onChange={(e) => setDiscountText(e.target.value)}
+                  />
+                  {discountOverLimit && (
+                    <StatusBadge tone="warning">{t("pos.discountNeedsApproval")}</StatusBadge>
+                  )}
+                </div>
+              )}
               <div className="invoice-total">
                 <span>{t("pos.total")}</span>
                 <MoneyValue amount={total} big />
@@ -774,7 +815,7 @@ function CustomerPicker(props: {
 }
 
 export function SupervisorApproval(props: {
-  reason: "credit" | "negative";
+  reason: "credit" | "negative" | "discount";
   onClose: () => void;
   onApprove: (s: { username: string; pin: string; reason: string }) => void;
   busy: boolean;
@@ -797,7 +838,13 @@ export function SupervisorApproval(props: {
   }, []);
   return (
     <Dialog
-      title={props.reason === "negative" ? t("pos.negativeTitle") : t("pos.supervisorTitle")}
+      title={
+        props.reason === "negative"
+          ? t("pos.negativeTitle")
+          : props.reason === "discount"
+            ? t("pos.discountTitle")
+            : t("pos.supervisorTitle")
+      }
       onClose={props.onClose}
       busy={props.busy}
       tone="warning"
@@ -817,7 +864,13 @@ export function SupervisorApproval(props: {
         </>
       }
     >
-      <p>{props.reason === "negative" ? t("pos.negativeBody") : t("pos.supervisorBody")}</p>
+      <p>
+        {props.reason === "negative"
+          ? t("pos.negativeBody")
+          : props.reason === "discount"
+            ? t("pos.discountBody")
+            : t("pos.supervisorBody")}
+      </p>
       <div className="field">
         <label htmlFor="sup-user">{t("pos.supervisorUser")}</label>
         <select id="sup-user" value={username} onChange={(e) => setUsername(e.target.value)}>

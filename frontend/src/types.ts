@@ -6,6 +6,7 @@ export interface User {
   role_label: string;
   language: string;
   theme?: "system" | "light" | "dark";
+  discount_limit_permille?: number;
   has_pin: boolean;
   perms: string[];
   is_active: boolean;

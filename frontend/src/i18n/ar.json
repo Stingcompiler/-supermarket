@@ -987,5 +987,7 @@
   "identity.cropX": "إزاحة أفقية",
   "identity.cropY": "إزاحة رأسية",
   "identity.sourceTooBig": "الصورة أكبر من 15 ميجابايت",
-  "sounds.restoreDefault": "استعادة الافتراضي"
+  "sounds.restoreDefault": "استعادة الافتراضي",
+  "shift.printSummary": "طباعة ملخص الوردية",
+  "stmt.printA4": "طباعة كشف الحساب"
 }

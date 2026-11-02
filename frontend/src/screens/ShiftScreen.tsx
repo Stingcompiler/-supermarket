@@ -81,6 +81,8 @@ export function ShiftScreen() {
   const [counted, setCounted] = useState("");
   const [reason, setReason] = useState("");
   const [result, setResult] = useState<CloseResult | null>(null);
+  const [closedId, setClosedId] = useState<string | null>(null);
+  const [printNote, setPrintNote] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [key, setKey] = useState(newKey);
@@ -108,6 +110,7 @@ export function ShiftScreen() {
         120000,
       );
       setResult(r);
+      setClosedId(shift.id);
       setShift(null);
     } catch (err) {
       setError(err instanceof HttpError ? err.message : String(err));
@@ -169,7 +172,22 @@ export function ShiftScreen() {
           ))}
         </section>
         <div className="row">
+          {closedId && (
+            <Button
+              onClick={async () => {
+                try {
+                  await post(`/api/shift/${closedId}/print/`, {});
+                  setPrintNote(t("pay.printed"));
+                } catch (err) {
+                  setPrintNote(err instanceof HttpError ? err.message : String(err));
+                }
+              }}
+            >
+              {t("shift.printSummary")}
+            </Button>
+          )}
           <Button onClick={() => navigate("/dashboard")}>{t("common.done")}</Button>
+          {printNote && <span role="status">{printNote}</span>}
         </div>
       </AppShell>
     );

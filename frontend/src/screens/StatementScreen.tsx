@@ -60,7 +60,7 @@ interface ReceiptResult {
 
 export function StatementScreen() {
   const { id } = useParams();
-  const { user, readOnly } = useSession();
+  const { user, readOnly, status } = useSession();
   const [st, setSt] = useState<Statement | null>(null);
   const [amount, setAmount] = useState("");
   const [method, setMethod] = useState<"cash" | "bank">("cash");
@@ -161,7 +161,27 @@ export function StatementScreen() {
     return t(key);
   };
   return (
-    <AppShell title={`${t("stmt.title")} — ${c.name}`}>
+    <AppShell
+      title={`${t("stmt.title")} — ${c.name}`}
+      actions={<Button onClick={() => window.print()}>{t("stmt.printA4")}</Button>}
+    >
+      {/* رأس الورقة A4 (وثيقة التصميم 9، الصف 13): يظهر في الطباعة فقط */}
+      <div className="print-only print-head">
+        <h2>
+          {status?.store_name} — {t("stmt.title")}
+        </h2>
+        <p>
+          {c.name}
+          {c.phone && (
+            <>
+              {" · "}
+              <span className="ltr">{c.phone}</span>
+            </>
+          )}
+          {" · "}
+          {t("common.asOf")} <span className="ltr">{dateTime(new Date().toISOString())}</span>
+        </p>
+      </div>
       <div className="metrics">
         <MetricCard
           label={t("stmt.balance")}
@@ -187,7 +207,7 @@ export function StatementScreen() {
         />
       </div>
       {!readOnly && (
-        <div className="row">
+        <div className="row no-print">
           {c.credit > 0 && c.receivable > 0 && can(user, "credit.apply") && (
             <Button
               onClick={() =>
@@ -290,7 +310,7 @@ export function StatementScreen() {
           />
         </section>
         {!readOnly && canSell(user) && (
-          <aside className="card split-side">
+          <aside className="card split-side no-print">
             <h2 className="card-title">{t("pay.title")}</h2>
             {result ? (
               <div className="stack">

@@ -702,6 +702,37 @@ class SaleDetailView(APIView):
         return Response(sale_json(Sale.objects.select_related("customer", "posted_by").get(pk=pk)))
 
 
+class ShiftPrintView(APIView):
+    """ملخص وردية مغلقة على الطابعة الحرارية (القيم الثابتة كما حُفظت عند الإغلاق)."""
+
+    permission_classes = [P.perm("shift.own")]
+
+    def post(self, request, pk):
+        from backend.printing.sale_receipt import shift_receipt
+
+        shift = Shift.objects.select_related("close", "close__closed_by").get(pk=pk)
+        if shift.status != ShiftStatus.CLOSED:
+            return Response({"ok": False, "detail": "الوردية لم تُغلق بعد"}, status=422)
+        prefs = store_settings.load()
+        printer_id = request.data.get("printer_id") or prefs["printer_id"]
+        paper = int(request.data.get("paper_mm") or prefs["paper_mm"])
+        if not printer_id:
+            return Response(
+                {"ok": False, "detail": "لم تُحدَّد طابعة. اخترها من الإعدادات."}, status=422
+            )
+        if printer_id not in {p.id for p in printing.list_printers()}:
+            return Response({"ok": False, "detail": "الطابعة غير متصلة أو غير موجودة"}, status=502)
+        try:
+            data = to_escpos(
+                render(shift_receipt(shift, copy=bool(request.data.get("copy"))), paper)
+            )
+            detail = printing.send_raw(printer_id, data)
+        except (printing.PrintError, ValueError) as exc:
+            log.warning("shift print failed %s: %s", shift.number, exc)
+            return Response({"ok": False, "detail": str(exc)}, status=502)
+        return Response({"ok": True, "detail": detail})
+
+
 class SalePrintView(APIView):
     """الطباعة بعد الحفظ وليست جزءاً منه: فشلها لا يمس الفاتورة."""
 

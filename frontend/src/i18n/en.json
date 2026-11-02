@@ -987,5 +987,7 @@
   "identity.cropX": "Horizontal position",
   "identity.cropY": "Vertical position",
   "identity.sourceTooBig": "The image is larger than 15 MB",
-  "sounds.restoreDefault": "Restore default"
+  "sounds.restoreDefault": "Restore default",
+  "shift.printSummary": "Print shift summary",
+  "stmt.printA4": "Print statement"
 }

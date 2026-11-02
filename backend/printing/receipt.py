@@ -44,7 +44,7 @@ class ReceiptData:
     store_name: str
     issued_at: datetime
     lines: list[ReceiptLine]
-    total: int
+    total: int | None  # None: مستند بلا إجمالي فاتورة (ملخص الوردية)
     reference: str = ""
     is_test: bool = False
     footer_lines: list[str] = field(default_factory=list)
@@ -268,8 +268,15 @@ def render(data: ReceiptData, paper_mm: int) -> Image.Image:
         c.gap(2)
     if data.lines:
         c.rule(dashed=False)
-    pair("الإجمالي", f"{money(data.total)} {CURRENCY_EN if en else CURRENCY}", size=28, bold=True)
+    if data.total is not None:
+        cur = CURRENCY_EN if en else CURRENCY
+        pair("الإجمالي", f"{money(data.total)} {cur}", size=28, bold=True)
     for label, value in data.totals:
+        if value == "":
+            # عنوان قسم (مثل «خارج الدرج — لا يُعدّ»): بين فاصلين وفي الوسط
+            c.rule()
+            c.center(tr(label), size=19, bold=True)
+            continue
         pair(label, value, size=20)
     c.rule()
 

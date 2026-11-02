@@ -74,6 +74,7 @@ urlpatterns = [
     path("reports/write-offs/", DB.WriteOffsReportView.as_view()),
     path("reports/over-limit/", DB.OverLimitReportView.as_view()),
     path("sales/<uuid:pk>/print/", S.SalePrintView.as_view()),
+    path("shift/<uuid:pk>/print/", S.ShiftPrintView.as_view()),
     path("settings/printer/", S.PrinterSettingsView.as_view()),
     path("dashboard/", S.DashboardView.as_view()),
     path("audit/", AU.AuditView.as_view()),

@@ -41,15 +41,27 @@ def sale_receipt(sale: Sale, *, copy: bool = False) -> ReceiptData:
     totals = []
     if sale.discount:
         totals.append(("الخصم", money(sale.discount)))
+    paid = remaining = 0
     for p in sale.payments.all():
         if p.method == PaymentMethod.CASH:
             totals.append(("نقداً", money(p.amount)))
+            paid += p.amount
         elif p.method == PaymentMethod.CREDIT:
             totals.append(("آجل على الحساب", money(p.amount)))
+            remaining += p.amount
         elif p.bank_status == BankStatus.PENDING:
             totals.append(("تحويل بانتظار التأكيد", money(p.amount)))
+            remaining += p.amount  # المعلّق ليس مدفوعاً (وثيقة التصميم 4.6)
+        elif p.bank_status == BankStatus.REJECTED:
+            totals.append(("تحويل مرفوض", money(p.amount)))
+            remaining += p.amount
         else:
             totals.append(("تحويل بنكك", money(p.amount)))
+            paid += p.amount
+    if remaining:
+        # وثيقة التصميم 9 (13): المدفوع والمتبقي صريحان حين لا يكون البيع مسدداً كله
+        totals.append(("المدفوع", money(paid)))
+        totals.append(("المتبقي على الحساب", money(remaining)))
     footer = [f"الكاشير: {sale.posted_by.display_name}"]
     if sale.customer:
         footer.insert(0, f"العميل: {sale.customer.name}")
@@ -133,4 +145,51 @@ def return_receipt(ret, *, copy: bool = False) -> ReceiptData:
         banner=COPY_BANNER if copy else "",
         totals=totals,
         title="مرتجع مبيعات",
+    )
+
+
+def shift_receipt(shift, *, copy: bool = False) -> ReceiptData:
+    """ملخص وردية مغلقة (وثيقة التصميم 9، الصف 13): القيم الثابتة كما حُفظت عند الإغلاق.
+
+    النقد المتوقع والمعدود والفرق؛ ثم «خارج الدرج — لا يُعدّ» للآجل والتحويلات (للمطابقة فقط).
+    """
+    store = Store.objects.first()
+    lang = receipt_lang()
+    close = shift.close
+    s = close.summary
+    totals = [
+        ("الرصيد الافتتاحي", money(s["opening_cash"])),
+        ("مبيعات نقدية", money(s["cash_sales"])),
+        ("تحصيل ديون نقداً", money(s["collections_cash"])),
+        ("ردود نقدية", money(s["refunds"])),
+        ("مصروفات", money(s["expenses"])),
+        ("سحب", money(s["withdrawals"])),
+        ("النقد المتوقع", money(close.expected_cash)),
+        ("المعدود", money(close.counted_cash)),
+        (
+            "عجز" if close.difference < 0 else "زيادة" if close.difference > 0 else "الفرق",
+            money(close.difference),
+        ),
+        ("خارج الدرج — لا يُعدّ", ""),
+        ("مبيعات آجلة", money(s["credit_sales"])),
+        ("بنكك مؤكد", money(s["bank_confirmed"])),
+        ("بنكك معلّق", money(s["bank_pending"])),
+    ]
+    # التاريخ في سطر «تسمية/قيمة» لا في نص موسَّط: الترتيب ثنائي الاتجاه يقلب التاريخ داخل العربية
+    opened = timezone.localtime(shift.opened_at).strftime("%Y-%m-%d  %H:%M")
+    totals.insert(0, ("فُتحت", opened))
+    footer = [f"أغلقها: {close.closed_by.display_name}"]
+    if close.reason:
+        footer.append(f"السبب: {close.reason}")
+    return ReceiptData(
+        store_name=store_title(store, lang),
+        lang=lang,
+        issued_at=timezone.localtime(close.closed_at),
+        lines=[],
+        total=None,
+        reference=shift.number,
+        footer_lines=footer,
+        banner=COPY_BANNER if copy else "",
+        title="ملخص وردية",
+        totals=totals,
     )

@@ -1938,3 +1938,18 @@ textarea:focus-visible {
   border: 1px solid var(--border);
   background: var(--surface-subtle);
 }
+
+.print-head h2 {
+  margin: 0 0 var(--space-1);
+}
+.print-head p {
+  margin: 0 0 var(--space-3);
+}
+@media print {
+  .content {
+    overflow: visible;
+  }
+  .split {
+    display: block;
+  }
+}

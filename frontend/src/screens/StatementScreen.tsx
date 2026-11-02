@@ -33,17 +33,19 @@ interface Row {
   affects_balance?: boolean;
 }
 
+interface Transfer {
+  id: string;
+  sale_number: string;
+  amount: number;
+  reference: string;
+  received_by: string;
+  at: string;
+}
+
 interface Statement {
   customer: Customer;
   rows: Row[];
-  pending_transfers: {
-    id: string;
-    sale_number: string;
-    amount: number;
-    reference: string;
-    received_by: string;
-    at: string;
-  }[];
+  pending_transfers: Transfer[];
   open_entries: { id: string; ref: string; amount: number; remaining: number; due_date: string }[];
 }
 
@@ -70,7 +72,14 @@ export function StatementScreen() {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [key, setKey] = useState(newKey);
-  const [dialog, setDialog] = useState<null | "waive" | "opening" | { reverse: Row }>(null);
+  const [dialog, setDialog] = useState<
+    | null
+    | "waive"
+    | "opening"
+    | { reverse: Row }
+    | { transfer: Transfer; decision: "confirmed" | "rejected" }
+  >(null);
+  const [deciding, setDeciding] = useState(false);
   const [printNote, setPrintNote] = useState<string | null>(null);
 
   const load = useCallback(() => {
@@ -125,12 +134,16 @@ export function StatementScreen() {
   };
 
   const decide = async (paymentId: string, decision: "confirmed" | "rejected") => {
+    setDeciding(true);
     try {
       await post(`/api/bank-payments/${paymentId}/decision/`, { decision }, newKey());
       setNote(decision === "confirmed" ? t("pay.transferConfirmed") : t("pay.transferRejected"));
+      setDialog(null);
       load();
     } catch (err) {
       setNote(err instanceof HttpError ? err.message : String(err));
+    } finally {
+      setDeciding(false);
     }
   };
 
@@ -209,10 +222,18 @@ export function StatementScreen() {
               <span className="ltr">{p.reference}</span>
               {!readOnly && can(user, "bank.confirm") && (
                 <span className="row">
-                  <Button size="sm" variant="primary" onClick={() => decide(p.id, "confirmed")}>
+                  <Button
+                    size="sm"
+                    variant="primary"
+                    onClick={() => setDialog({ transfer: p, decision: "confirmed" })}
+                  >
                     {t("pay.confirmTransfer")}
                   </Button>
-                  <Button size="sm" variant="danger" onClick={() => decide(p.id, "rejected")}>
+                  <Button
+                    size="sm"
+                    variant="danger"
+                    onClick={() => setDialog({ transfer: p, decision: "rejected" })}
+                  >
                     {t("pay.rejectTransfer")}
                   </Button>
                 </span>
@@ -408,7 +429,52 @@ export function StatementScreen() {
           }
         />
       )}
-      {dialog !== null && typeof dialog === "object" && (
+      {dialog !== null && typeof dialog === "object" && "transfer" in dialog && (
+        <Dialog
+          title={
+            dialog.decision === "confirmed" ? t("pay.confirmTransfer") : t("pay.rejectTransfer")
+          }
+          tone={dialog.decision === "rejected" ? "danger" : undefined}
+          busy={deciding}
+          onClose={() => setDialog(null)}
+          footer={
+            <div className="row-end">
+              <Button variant="text" onClick={() => setDialog(null)} disabled={deciding}>
+                {t("common.cancel")}
+              </Button>
+              <Button
+                variant={dialog.decision === "rejected" ? "danger" : "primary"}
+                loading={deciding}
+                onClick={() => decide(dialog.transfer.id, dialog.decision)}
+              >
+                {dialog.decision === "confirmed"
+                  ? t("pay.confirmTransfer")
+                  : t("pay.rejectTransfer")}
+              </Button>
+            </div>
+          }
+        >
+          <dl className="facts">
+            <dt>{t("sales.number")}</dt>
+            <dd className="ltr">{dialog.transfer.sale_number}</dd>
+            <dt>{t("stmt.amount")}</dt>
+            <dd>
+              <MoneyValue amount={dialog.transfer.amount} big />
+            </dd>
+            <dt>{t("pos.bankRef")}</dt>
+            <dd className="ltr">{dialog.transfer.reference || "—"}</dd>
+            <dt>{t("pay.receivedBy")}</dt>
+            <dd>{dialog.transfer.received_by || "—"}</dd>
+            <dt>{t("stmt.date")}</dt>
+            <dd className="ltr">{dateTime(dialog.transfer.at)}</dd>
+          </dl>
+          <Alert
+            tone={dialog.decision === "confirmed" ? "success" : "warning"}
+            title={dialog.decision === "confirmed" ? t("pay.confirmEffect") : t("pay.rejectEffect")}
+          />
+        </Dialog>
+      )}
+      {dialog !== null && typeof dialog === "object" && "reverse" in dialog && (
         <ReverseDialog
           row={dialog.reverse}
           error={error}
@@ -477,6 +543,8 @@ export function OpeningBalanceDialog(props: {
     due: "",
     note: "",
   });
+  // وثيقة التصميم 9 (4b): تاريخ الاستحقاق «غير محدد» خيار صريح، والأعمار تبدأ حينها من تاريخ البدء
+  const [noDue, setNoDue] = useState(true);
   const value = parseAmount(f.amount);
   return (
     <Dialog
@@ -485,14 +553,14 @@ export function OpeningBalanceDialog(props: {
       footer={
         <Button
           variant="primary"
-          disabled={!value || !f.as_of}
+          disabled={!value || !f.as_of || (!noDue && !f.due)}
           onClick={() =>
             value &&
             props.onSubmit({
               ...props.target,
               amount: value,
               as_of: f.as_of,
-              due_date: f.due || null,
+              due_date: noDue ? null : f.due || null,
               note: f.note,
             })
           }
@@ -515,13 +583,21 @@ export function OpeningBalanceDialog(props: {
           value={f.as_of}
           onChange={(e) => setF({ ...f, as_of: e.target.value })}
         />
-        <Field
-          label={t("stmt.openingDue")}
-          type="date"
-          className="ltr"
-          value={f.due}
-          onChange={(e) => setF({ ...f, due: e.target.value })}
-        />
+        <div className="stack">
+          <label className="check">
+            <input type="checkbox" checked={noDue} onChange={(e) => setNoDue(e.target.checked)} />
+            {t("stmt.openingNoDue")}
+          </label>
+          {!noDue && (
+            <Field
+              label={t("stmt.openingDue")}
+              type="date"
+              className="ltr"
+              value={f.due}
+              onChange={(e) => setF({ ...f, due: e.target.value })}
+            />
+          )}
+        </div>
       </div>
       <Field
         label={t("stmt.openingNote")}

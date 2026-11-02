@@ -963,5 +963,9 @@
   "onb.scanHere": "Scan a barcode here",
   "onb.found": "Found",
   "dash.onboarding": "Finish setting up the store — steps left",
-  "dash.onboardingGo": "Continue setup"
+  "dash.onboardingGo": "Continue setup",
+  "pay.receivedBy": "Received by",
+  "pay.confirmEffect": "After confirming, this amount is cleared from the customer's debt and counts as a confirmed collection.",
+  "pay.rejectEffect": "After rejecting, the amount stays owed by the customer, and the rejection is recorded under your name.",
+  "stmt.openingNoDue": "Due date not set (aging starts from the start date)"
 }

@@ -9,6 +9,7 @@ import { BackupCenter } from "./screens/BackupCenter";
 import { CustomersScreen } from "./screens/CustomersScreen";
 import { DashboardScreen } from "./screens/DashboardScreen";
 import { DebtReportsScreen } from "./screens/DebtReportsScreen";
+import { IdentityScreen } from "./screens/IdentityScreen";
 import { ImportScreen } from "./screens/ImportScreen";
 import { InventoryScreen } from "./screens/InventoryScreen";
 import { LoginScreen } from "./screens/LoginScreen";
@@ -88,6 +89,7 @@ function AppRoutes() {
       <Route path="/alerts" element={<AlertsScreen />} />
       <Route path="/settings/sounds" element={<SoundsScreen />} />
       <Route path="/settings/preferences" element={<PreferencesScreen />} />
+      <Route path="/settings/identity" element={<IdentityScreen />} />
       {!readOnly && <Route path="/reader/open" element={<ReaderOpenScreen />} />}
       {!readOnly && <Route path="/restore" element={<RestoreWizard />} />}
       <Route path="*" element={<Navigate to={home} replace />} />

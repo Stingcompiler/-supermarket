@@ -7,6 +7,7 @@ import { EmptyState, MetricCard, MoneyValue } from "../components/ui";
 import { dateTime } from "../format";
 import { get } from "../http";
 import { t } from "../i18n";
+import { IdentityCard, usePublicIdentity } from "../identity";
 import { canSell, useSession } from "../session";
 import type { ShiftPreview } from "../types";
 import { ProductForm } from "./ProductForm";
@@ -29,6 +30,7 @@ interface Dashboard {
 export function DashboardScreen() {
   const navigate = useNavigate();
   const { user, readOnly } = useSession();
+  const identity = usePublicIdentity();
   const [d, setD] = useState<Dashboard | null>(null);
   const [adding, setAdding] = useState(false);
   const load = useCallback(() => {
@@ -47,6 +49,7 @@ export function DashboardScreen() {
   const asOf = `${t("common.asOf")} ${dateTime(d.as_of)}`;
   return (
     <AppShell title={t("dash.title")}>
+      {identity && <IdentityCard identity={identity} />}
       {d.backup_overdue && (
         <Alert
           tone="warning"

@@ -29,6 +29,12 @@ class Store(UUIDModel):
     scale_plu_digits = models.PositiveSmallIntegerField(default=5)
     # السماح بالرصيد السالب: معطّل افتراضياً؛ عند التفعيل يحتاج البيع اعتماد مشرف ويُعلَّم الربح مؤقتاً
     allow_negative_stock = models.BooleanField(default=False)
+    # هوية المتجر (أمر العمل 9): يخصصها المالك/المدير؛ التوقيع خارجها ولا يُحذف
+    welcome_text = models.CharField(max_length=160, blank=True)
+    logo = models.CharField(max_length=200, blank=True)  # مسار نسبي داخل media/
+    identity_color = models.CharField(max_length=7, blank=True)  # #RRGGBB
+    identity_image = models.CharField(max_length=200, blank=True)  # مسار نسبي داخل media/
+    identity_overlay = models.PositiveSmallIntegerField(default=40)  # طبقة تباين 0–80٪
     scale_value_mode = models.CharField(
         max_length=8,
         default="weight",

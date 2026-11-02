@@ -8,6 +8,7 @@ from . import views_cash as CSH
 from . import views_catalog as C
 from . import views_debts as DB
 from . import views_drafts as D
+from . import views_identity as ID
 from . import views_import as I
 from . import views_posting3 as P3
 from . import views_store as S
@@ -98,6 +99,9 @@ urlpatterns = [
     path("restore/", B.RestoreView.as_view()),
     path("reader/open/", B.ReaderOpenView.as_view()),
     path("reader/exit/", B.ReaderExitView.as_view()),
+    path("settings/identity/", ID.IdentityView.as_view()),
+    path("identity/", ID.PublicIdentityView.as_view()),
+    path("identity/<str:kind>/", ID.IdentityImageView.as_view()),
     path("alerts/", AL.AlertListView.as_view()),
     path("alerts/feed/", AL.AlertFeedView.as_view()),
     path("alerts/run/", AL.AlertRunView.as_view()),

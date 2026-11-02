@@ -17,6 +17,7 @@ from bidi.algorithm import get_display
 from escpos.printer import Dummy
 from PIL import Image, ImageDraw, ImageFont
 
+from backend.core import i18n
 from backend.core.branding import PRODUCT_NAME, SIGNATURE_AR, SIGNATURE_EN
 from backend.platform.paths import resource_dir
 
@@ -27,6 +28,7 @@ ESC_INIT = b"\x1b@"
 GS_RASTER = b"\x1dv0"
 TEST_BANNER = "نسخة تجريبية — ليست فاتورة"
 CURRENCY = "ج.س"
+CURRENCY_EN = "SDG"
 
 
 @dataclass(frozen=True)
@@ -49,6 +51,7 @@ class ReceiptData:
     banner: str = ""  # مثلاً «نسخة» عند إعادة الطباعة
     title: str = ""  # «إيصال سداد» أو «مرتجع مبيعات»؛ الفاتورة بلا عنوان
     totals: list[tuple[str, str]] = field(default_factory=list)  # (تسمية، قيمة) بعد الإجمالي
+    lang: str = "ar"  # لغة الإيصال: إعداد متجر مستقل؛ التسميات تُترجم بكتالوج الخادم
 
 
 def sample_test_receipt(now: datetime) -> ReceiptData:
@@ -228,35 +231,52 @@ def render(data: ReceiptData, paper_mm: int) -> Image.Image:
     c = _Canvas(PAPER_WIDTHS[paper_mm])
 
     if data.is_test:
-        c.center(TEST_BANNER, size=20, bold=True, invert=True)
+        c.center(i18n.translate(TEST_BANNER, data.lang), size=20, bold=True, invert=True)
         c.gap()
     if data.banner:
-        c.center(data.banner, size=20, bold=True, invert=True)
+        c.center(i18n.translate(data.banner, data.lang), size=20, bold=True, invert=True)
         c.gap()
+    en = data.lang == "en"
+
+    def tr(text: str) -> str:
+        return i18n.translate(text, data.lang)
+
+    def pair(label: str, value: str, **kw) -> None:
+        # العربية: التسمية يميناً والقيمة يساراً؛ الإنجليزية بالعكس (LTR)
+        if en:
+            c.row(value, tr(label), **kw)
+        else:
+            c.row(label, value, **kw)
+
     c.center(data.store_name, size=28, bold=True)
     if data.title:
-        c.center(data.title, size=22, bold=True)
+        c.center(tr(data.title), size=22, bold=True)
     c.gap(2)
-    c.row("التاريخ", data.issued_at.strftime("%Y-%m-%d  %H:%M"), size=19)
+    pair("التاريخ", data.issued_at.strftime("%Y-%m-%d  %H:%M"), size=19)
     if data.reference:
-        c.row("المرجع", data.reference, size=19)
+        pair("المرجع", data.reference, size=19)
     c.rule()
 
     for line in data.lines:
-        c.row(line.name, money(line.total), size=22, bold=True)
-        c.row("", f"{qty(line.qty_milli)} × {money(line.unit_price)}", size=18)
+        detail = f"{qty(line.qty_milli)} × {money(line.unit_price)}"
+        if en:
+            c.row(money(line.total), line.name, size=22, bold=True)
+            c.row("", detail, size=18)
+        else:
+            c.row(line.name, money(line.total), size=22, bold=True)
+            c.row("", detail, size=18)
         c.gap(2)
     if data.lines:
         c.rule(dashed=False)
-    c.row("الإجمالي", f"{money(data.total)} {CURRENCY}", size=28, bold=True)
+    pair("الإجمالي", f"{money(data.total)} {CURRENCY_EN if en else CURRENCY}", size=28, bold=True)
     for label, value in data.totals:
-        c.row(label, value, size=20)
+        pair(label, value, size=20)
     c.rule()
 
     for text in data.footer_lines:
-        c.center(text, size=19)
+        c.center(tr(text), size=19)
     if data.is_test:
-        c.center(TEST_BANNER, size=18)
+        c.center(tr(TEST_BANNER), size=18)
     c.gap(4)
     c.center(SIGNATURE_AR, size=17)
     c.center(SIGNATURE_EN, size=15)

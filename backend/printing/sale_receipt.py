@@ -2,6 +2,7 @@
 
 from django.utils import timezone
 
+from backend.core import store_settings
 from backend.core.models import Store
 from backend.sales.models import BankStatus, PaymentMethod, Sale
 
@@ -10,11 +11,27 @@ from .receipt import ReceiptData, ReceiptLine, money
 COPY_BANNER = "نسخة"
 
 
+def receipt_lang() -> str:
+    lang = store_settings.load().get("receipt_language", "ar")
+    return lang if lang in ("ar", "en") else "ar"
+
+
+def store_title(store, lang: str) -> str:
+    if store is None:
+        return ""
+    return (store.name_latin or store.name) if lang == "en" else store.name
+
+
+def product_name(product, lang: str) -> str:
+    return (product.name_en or product.name_ar) if lang == "en" else product.name_ar
+
+
 def sale_receipt(sale: Sale, *, copy: bool = False) -> ReceiptData:
     store = Store.objects.first()
+    lang = receipt_lang()
     lines = [
         ReceiptLine(
-            name=ln.product.name_ar,
+            name=product_name(ln.product, lang),
             qty_milli=ln.qty_milli,
             unit_price=ln.unit_price,
             total=ln.total,
@@ -37,7 +54,8 @@ def sale_receipt(sale: Sale, *, copy: bool = False) -> ReceiptData:
     if sale.customer:
         footer.insert(0, f"العميل: {sale.customer.name}")
     return ReceiptData(
-        store_name=store.name if store else "",
+        store_name=store_title(store, lang),
+        lang=lang,
         issued_at=timezone.localtime(sale.posted_at),
         lines=lines,
         total=sale.total,
@@ -53,6 +71,7 @@ def payment_receipt(receipt, *, copy: bool = False) -> ReceiptData:
     from backend.ledger.position import compute_position
 
     store = Store.objects.first()
+    lang = receipt_lang()
     pos = compute_position(receipt.customer_id)
     method = {"cash": "نقداً", "bank": "تحويل بنكك", "credit": "من الرصيد المقدم"}.get(
         receipt.method, receipt.method
@@ -64,7 +83,8 @@ def payment_receipt(receipt, *, copy: bool = False) -> ReceiptData:
     if pos.credit:
         totals.append(("رصيد مقدم", money(pos.credit)))
     return ReceiptData(
-        store_name=store.name if store else "",
+        store_name=store_title(store, lang),
+        lang=lang,
         issued_at=timezone.localtime(receipt.posted_at),
         lines=[],
         total=receipt.amount,
@@ -82,6 +102,7 @@ def payment_receipt(receipt, *, copy: bool = False) -> ReceiptData:
 
 def return_receipt(ret, *, copy: bool = False) -> ReceiptData:
     store = Store.objects.first()
+    lang = receipt_lang()
     lines = [
         ReceiptLine(
             name=rl.sale_line.product.name_ar,
@@ -102,7 +123,8 @@ def return_receipt(ret, *, copy: bool = False) -> ReceiptData:
     if ret.sale.customer_id:
         footer.insert(0, f"العميل: {ret.sale.customer.name}")
     return ReceiptData(
-        store_name=store.name if store else "",
+        store_name=store_title(store, lang),
+        lang=lang,
         issued_at=timezone.localtime(ret.posted_at),
         lines=lines,
         total=ret.total,

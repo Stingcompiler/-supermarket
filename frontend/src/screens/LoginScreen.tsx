@@ -5,6 +5,7 @@ import { Field, InlineError, PosterBackground } from "../components/ui";
 import { dateTime } from "../format";
 import { get, HttpError, post } from "../http";
 import { t } from "../i18n";
+import { usePublicIdentity } from "../identity";
 import { useSession } from "../session";
 import type { User } from "../types";
 
@@ -108,13 +109,15 @@ export function LoginForm(props: { onDone: (u: User) => void; lockedBy?: string 
 export function LoginScreen() {
   const navigate = useNavigate();
   const { setUser, status } = useSession();
+  const identity = usePublicIdentity();
   return (
     <PosterBackground>
       <div className="login-layout">
         <div className="login-hero">
+          {identity?.logo_url && <img className="login-logo" src={identity.logo_url} alt="" />}
           <p className="poster-kicker">{status?.store_name}</p>
           <h1 className="poster-title">{t("login.greeting")}</h1>
-          <p className="poster-sub">{t("login.subtitle")}</p>
+          <p className="poster-sub">{identity?.welcome_text || t("login.subtitle")}</p>
         </div>
         <div className="glass-card login-card">
           <h2>{t("login.title")}</h2>

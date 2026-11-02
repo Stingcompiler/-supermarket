@@ -1353,3 +1353,47 @@ input.search {
 .alert-detail {
   margin: var(--space-1) 0;
 }
+
+/* ---------- هوية المتجر ---------- */
+
+.identity-card {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  padding: var(--space-4) var(--space-5);
+  border-radius: var(--radius-card);
+  border: 1px solid var(--border);
+  background-color: var(--surface);
+  background-size: cover;
+  background-position: center;
+  color: var(--text-primary);
+  margin-block-end: var(--space-4);
+}
+.identity-card[data-branded="true"] {
+  color: #ffffff;
+  border-color: transparent;
+}
+.identity-logo {
+  width: 56px;
+  height: 56px;
+  object-fit: contain;
+  border-radius: var(--radius-control);
+  background: var(--surface);
+  flex-shrink: 0;
+}
+.identity-text {
+  display: grid;
+  gap: var(--space-1);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.identity-name {
+  font-size: var(--fs-section);
+  line-height: var(--lh-section);
+}
+.login-logo {
+  width: 72px;
+  height: 72px;
+  object-fit: contain;
+  border-radius: var(--radius-card);
+}

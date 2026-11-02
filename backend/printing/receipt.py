@@ -47,6 +47,7 @@ class ReceiptData:
     is_test: bool = False
     footer_lines: list[str] = field(default_factory=list)
     banner: str = ""  # مثلاً «نسخة» عند إعادة الطباعة
+    title: str = ""  # «إيصال سداد» أو «مرتجع مبيعات»؛ الفاتورة بلا عنوان
     totals: list[tuple[str, str]] = field(default_factory=list)  # (تسمية، قيمة) بعد الإجمالي
 
 
@@ -233,6 +234,8 @@ def render(data: ReceiptData, paper_mm: int) -> Image.Image:
         c.center(data.banner, size=20, bold=True, invert=True)
         c.gap()
     c.center(data.store_name, size=28, bold=True)
+    if data.title:
+        c.center(data.title, size=22, bold=True)
     c.gap(2)
     c.row("التاريخ", data.issued_at.strftime("%Y-%m-%d  %H:%M"), size=19)
     if data.reference:
@@ -243,7 +246,8 @@ def render(data: ReceiptData, paper_mm: int) -> Image.Image:
         c.row(line.name, money(line.total), size=22, bold=True)
         c.row("", f"{qty(line.qty_milli)} × {money(line.unit_price)}", size=18)
         c.gap(2)
-    c.rule(dashed=False)
+    if data.lines:
+        c.rule(dashed=False)
     c.row("الإجمالي", f"{money(data.total)} {CURRENCY}", size=28, bold=True)
     for label, value in data.totals:
         c.row(label, value, size=20)

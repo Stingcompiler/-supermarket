@@ -4,6 +4,7 @@ from . import views_audit as AU
 from . import views_auth as A
 from . import views_backup as B
 from . import views_catalog as C
+from . import views_debts as DB
 from . import views_drafts as D
 from . import views_import as I
 from . import views_posting3 as P3
@@ -44,6 +45,21 @@ urlpatterns = [
     path("shift/<uuid:pk>/close/", S.CloseShiftView.as_view()),
     path("sales/", S.SalesView.as_view()),
     path("sales/<uuid:pk>/", S.SaleDetailView.as_view()),
+    path("sales/search/", DB.SalesSearchView.as_view()),
+    path("sales/<uuid:pk>/return-info/", DB.SaleReturnInfoView.as_view()),
+    path("sales/<uuid:pk>/returns/", DB.SalesReturnCreateView.as_view()),
+    path("customers/<uuid:pk>/apply-credit/", DB.ApplyCreditView.as_view()),
+    path("customers/<uuid:pk>/waive/", DB.WaiveView.as_view()),
+    path("customers/<uuid:pk>/credit/", DB.CustomerCreditInfoView.as_view()),
+    path("receipts/<uuid:pk>/reverse/", DB.ReverseReceiptView.as_view()),
+    path("receipts/<uuid:pk>/print/", DB.ReceiptPrintView.as_view()),
+    path("sales-returns/<uuid:pk>/print/", DB.ReturnPrintView.as_view()),
+    path("opening-balances/", DB.OpeningBalanceView.as_view()),
+    path("reports/aging/", DB.AgingReportView.as_view()),
+    path("reports/collections/", DB.CollectionsReportView.as_view()),
+    path("reports/credit-balances/", DB.CreditBalancesReportView.as_view()),
+    path("reports/write-offs/", DB.WriteOffsReportView.as_view()),
+    path("reports/over-limit/", DB.OverLimitReportView.as_view()),
     path("sales/<uuid:pk>/print/", S.SalePrintView.as_view()),
     path("settings/printer/", S.PrinterSettingsView.as_view()),
     path("dashboard/", S.DashboardView.as_view()),

@@ -16,7 +16,15 @@ from django.utils import timezone
 
 from backend.accounts.models import RoleCode, User
 from backend.accounts.permissions import has_perm
-from backend.cash.models import CashKind, CashMovement, Shift, ShiftClose, ShiftStatus
+from backend.cash.models import (
+    CashKind,
+    CashMovement,
+    CashOut,
+    CashOutKind,
+    Shift,
+    ShiftClose,
+    ShiftStatus,
+)
 from backend.catalog.models import Product, ProductUnit
 from backend.core import runtime
 from backend.core.models import DocumentStatus, Store
@@ -1800,3 +1808,121 @@ def post_sales_return(actor: User, data: ReturnInput, idempotency_key: str, now=
         return ret.id, result
 
     return run_idempotent(idempotency_key, "sales_return", data.payload(), do)
+
+
+# ---------- المصروفات والسحب من درج الوردية (N-006) ----------
+
+
+def post_cash_out(
+    actor: User,
+    shift_id,
+    kind: str,
+    amount: int,
+    reason: str,
+    idempotency_key: str,
+    *,
+    category: str = "",
+    now=None,
+) -> PostResult:
+    """مصروف أو سحب نقدي من الوردية المفتوحة. يظهر في ملخص الوردية ويخفّض النقد المتوقع."""
+    _require_perm(actor, "cash.out", "مصروف أو سحب")
+    if kind not in CashOutKind.values:
+        raise InvalidDocument("النوع مصروف أو سحب")
+    check_amount(amount, name="amount")
+    if amount == 0:
+        raise InvalidDocument("المبلغ صفر")
+    if not reason.strip():
+        raise InvalidDocument("السبب إلزامي")
+    now = _now(now)
+    payload = {
+        "shift_id": str(shift_id),
+        "kind": kind,
+        "amount": amount,
+        "reason": reason,
+        "category": category,
+    }
+
+    def do():
+        shift = _open_shift(shift_id)
+        drawer = sum(m.amount for m in shift.movements.all())
+        if amount > drawer:
+            raise InvalidDocument("المبلغ أكبر من النقد المتوقع في الدرج", drawer=drawer)
+        doc = CashOut.objects.create(
+            number=next_number("EXP" if kind == CashOutKind.EXPENSE else "WDR"),
+            status=DocumentStatus.POSTED,
+            sequence=next_sequence(),
+            run_id=runtime.RUN_ID,
+            created_by=actor,
+            posted_by=actor,
+            posted_at=now,
+            shift=shift,
+            kind=kind,
+            amount=amount,
+            category=category[:60],
+            reason=reason[:200],
+        )
+        _cash_movement(
+            shift,
+            CashKind.EXPENSE if kind == CashOutKind.EXPENSE else CashKind.WITHDRAWAL,
+            -amount,
+            "cash_out",
+            doc.id,
+            actor,
+        )
+        result = {
+            "number": doc.number,
+            "kind": kind,
+            "amount": amount,
+            "drawer_after": drawer - amount,
+        }
+        audit(actor, f"cash.{kind}", "cash_out", doc.id, {**result, "reason": reason})
+        return doc.id, result
+
+    return run_idempotent(idempotency_key, "cash_out", payload, do)
+
+
+def reverse_cash_out(actor: User, cash_out_id, reason: str, idempotency_key: str, now=None):
+    """عكس مصروف/سحب في وردية ما زالت مفتوحة: يعيد المبلغ إلى الدرج بمستند مقابل."""
+    _require_perm(actor, "cash.out", "عكس مصروف أو سحب")
+    if not reason.strip():
+        raise InvalidDocument("سبب العكس إلزامي")
+    now = _now(now)
+    payload = {"cash_out_id": str(cash_out_id), "reason": reason}
+
+    def do():
+        orig = CashOut.objects.select_related("shift").get(pk=cash_out_id)
+        if orig.status != DocumentStatus.POSTED or orig.reversal_of_id is not None:
+            raise AlreadyReversed("المستند معكوس أو ليس معتمداً")
+        if orig.shift.status != ShiftStatus.OPEN:
+            raise ShiftError("الوردية مغلقة؛ يُصحَّح في الوردية الحالية بمستند جديد")
+        rev = CashOut.objects.create(
+            number=next_number("EXP" if orig.kind == CashOutKind.EXPENSE else "WDR"),
+            status=DocumentStatus.POSTED,
+            sequence=next_sequence(),
+            run_id=runtime.RUN_ID,
+            created_by=actor,
+            posted_by=actor,
+            posted_at=now,
+            shift=orig.shift,
+            kind=orig.kind,
+            amount=-orig.amount,
+            category=orig.category,
+            reason=reason[:200],
+            reversal_of=orig,
+            reversal_reason=reason[:200],
+        )
+        _cash_movement(
+            orig.shift,
+            CashKind.EXPENSE if orig.kind == CashOutKind.EXPENSE else CashKind.WITHDRAWAL,
+            orig.amount,
+            "cash_out",
+            rev.id,
+            actor,
+        )
+        orig.status = DocumentStatus.REVERSED
+        orig.save(update_fields=["status"])
+        result = {"number": rev.number, "reverses": orig.number, "amount": orig.amount}
+        audit(actor, "cash.out.reverse", "cash_out", orig.id, {**result, "reason": reason})
+        return rev.id, result
+
+    return run_idempotent(idempotency_key, "reverse_cash_out", payload, do)

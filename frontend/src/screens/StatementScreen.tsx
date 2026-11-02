@@ -30,6 +30,7 @@ interface Row {
   status?: string;
   balance_after: number;
   id?: string;
+  affects_balance?: boolean;
 }
 
 interface Statement {
@@ -240,6 +241,12 @@ export function StatementScreen() {
                       <>
                         {" "}
                         <StatusBadge tone="neutral">{t("stmt.reversed")}</StatusBadge>
+                      </>
+                    )}
+                    {r.affects_balance === false && (
+                      <>
+                        {" "}
+                        <StatusBadge tone="info">{t("stmt.transfer")}</StatusBadge>
                       </>
                     )}
                   </>

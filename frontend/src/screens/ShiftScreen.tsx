@@ -3,11 +3,19 @@ import { useNavigate } from "react-router-dom";
 import { Alert } from "../components/Alert";
 import { Button } from "../components/Button";
 import { AppShell } from "../components/Shell";
-import { BigAmountInput, Field, InlineError, MoneyValue, StatusBadge } from "../components/ui";
+import {
+  BigAmountInput,
+  DataTable,
+  Field,
+  InlineError,
+  MoneyValue,
+  SelectField,
+  StatusBadge,
+} from "../components/ui";
 import { dateTime, parseAmount } from "../format";
 import { get, HttpError, newKey, post } from "../http";
 import { t } from "../i18n";
-import { canSell, useSession } from "../session";
+import { can, canSell, useSession } from "../session";
 import type { ShiftPreview } from "../types";
 
 interface BackupOutcome {
@@ -186,6 +194,9 @@ export function ShiftScreen() {
           <h2 className="card-title">
             {t("shift.current")} <span className="ltr">{shift.number}</span>
           </h2>
+          {!readOnly && can(user, "cash.out") && (
+            <CashOutPanel shiftId={shift.id} onChanged={load} />
+          )}
           <p>
             {t("shift.by")} {shift.opened_by} —{" "}
             <span className="ltr">{dateTime(shift.opened_at)}</span>
@@ -277,5 +288,151 @@ export function ShiftScreen() {
         )}
       </div>
     </AppShell>
+  );
+}
+
+interface CashOutRow {
+  id: string;
+  number: string;
+  status: string;
+  kind: "expense" | "withdrawal";
+  amount: number;
+  category: string;
+  reason: string;
+  by: string;
+  at: string;
+}
+
+function CashOutPanel({ shiftId, onChanged }: { shiftId: string; onChanged: () => void }) {
+  const [rows, setRows] = useState<CashOutRow[]>([]);
+  const [f, setF] = useState({ kind: "expense", amount: "", category: "", reason: "" });
+  const [error, setError] = useState<string | null>(null);
+  const [reversing, setReversing] = useState<{ id: string; reason: string } | null>(null);
+  const load = useCallback(() => {
+    get<CashOutRow[]>(`/api/cash-outs/?shift=${shiftId}`)
+      .then(setRows)
+      .catch(() => setRows([]));
+  }, [shiftId]);
+  useEffect(load, [load]);
+  const submit = async () => {
+    const value = parseAmount(f.amount);
+    if (value === null || value < 1) return setError(t("common.invalidAmount"));
+    if (!f.reason.trim()) return setError(t("cash.reason"));
+    setError(null);
+    try {
+      await post("/api/cash-outs/", { ...f, amount: value }, newKey());
+      setF({ kind: "expense", amount: "", category: "", reason: "" });
+      load();
+      onChanged();
+    } catch (err) {
+      setError(err instanceof HttpError ? err.message : String(err));
+    }
+  };
+  return (
+    <div className="stack">
+      <h3 className="sub-title">{t("cash.title")}</h3>
+      <div className="grid-4">
+        <SelectField
+          label={t("stmt.type")}
+          value={f.kind}
+          onChange={(e) => setF({ ...f, kind: e.target.value })}
+        >
+          <option value="expense">{t("cash.expense")}</option>
+          <option value="withdrawal">{t("cash.withdrawal")}</option>
+        </SelectField>
+        <Field
+          label={t("cash.amount")}
+          className="ltr"
+          inputMode="numeric"
+          value={f.amount}
+          onChange={(e) => setF({ ...f, amount: e.target.value })}
+        />
+        <Field
+          label={t("cash.category")}
+          value={f.category}
+          onChange={(e) => setF({ ...f, category: e.target.value })}
+        />
+        <Field
+          label={t("cash.reason")}
+          value={f.reason}
+          onChange={(e) => setF({ ...f, reason: e.target.value })}
+        />
+      </div>
+      <InlineError message={error} />
+      <div className="row-end">
+        <Button onClick={submit}>{t("cash.add")}</Button>
+      </div>
+      <DataTable
+        empty={t("cash.empty")}
+        columns={[
+          { key: "number", label: t("stmt.doc") },
+          { key: "kind", label: t("stmt.type") },
+          { key: "reason", label: t("cash.reason") },
+          { key: "amount", label: t("cash.amount"), align: "end" },
+          { key: "actions", label: "" },
+        ]}
+        rows={rows.map((r) => ({
+          id: r.id,
+          cells: {
+            number: <span className="ltr">{r.number}</span>,
+            kind: (
+              <>
+                {t(r.kind === "expense" ? "cash.expense" : "cash.withdrawal")}
+                {r.status === "reversed" && (
+                  <>
+                    {" "}
+                    <StatusBadge tone="neutral">{t("cash.reversed")}</StatusBadge>
+                  </>
+                )}
+              </>
+            ),
+            reason: `${r.category ? `${r.category} — ` : ""}${r.reason}`,
+            amount: <MoneyValue amount={r.amount} />,
+            actions:
+              r.status === "posted" && r.amount > 0 ? (
+                reversing?.id === r.id ? (
+                  <span className="row">
+                    <input
+                      className="cell-input"
+                      aria-label={t("cash.reverseReason")}
+                      value={reversing.reason}
+                      onChange={(e) => setReversing({ id: r.id, reason: e.target.value })}
+                    />
+                    <Button
+                      size="sm"
+                      variant="danger"
+                      disabled={!reversing.reason.trim()}
+                      onClick={async () => {
+                        try {
+                          await post(
+                            `/api/cash-outs/${r.id}/reverse/`,
+                            { reason: reversing.reason },
+                            newKey(),
+                          );
+                          setReversing(null);
+                          load();
+                          onChanged();
+                        } catch (err) {
+                          setError(err instanceof HttpError ? err.message : String(err));
+                        }
+                      }}
+                    >
+                      {t("cash.reverse")}
+                    </Button>
+                  </span>
+                ) : (
+                  <Button
+                    size="sm"
+                    variant="text"
+                    onClick={() => setReversing({ id: r.id, reason: "" })}
+                  >
+                    {t("cash.reverse")}
+                  </Button>
+                )
+              ) : null,
+          },
+        }))}
+      />
+    </div>
   );
 }

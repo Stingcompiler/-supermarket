@@ -6,7 +6,13 @@ from django.db.models import Sum
 
 from backend.sales.models import BankStatus, PaymentMethod, SalePayment
 
-from .models import CustomerCredit, CustomerReceipt, ReceiptAllocation, ReceivableEntry
+from .models import (
+    CustomerCredit,
+    CustomerReceipt,
+    ReceiptAllocation,
+    ReceiptKind,
+    ReceivableEntry,
+)
 
 
 @dataclass(frozen=True)
@@ -79,6 +85,9 @@ def statement(customer_id) -> list[dict]:
             }
         )
     for r in CustomerReceipt.objects.filter(customer_id=customer_id):
+        # تطبيق رصيد مقدم (وعكسه) يحوّل بين «رصيد مقدم» و«دين» ولا يُدخل مالاً جديداً:
+        # يُعرض في الكشف لكنه لا يغيّر الرصيد الجاري (الذي أُنقص أصلاً عند قبض الزائد).
+        transfer = r.kind == ReceiptKind.CREDIT_APPLIED
         rows.append(
             {
                 "sequence": r.sequence,
@@ -89,11 +98,13 @@ def statement(customer_id) -> list[dict]:
                 "ref": r.number,
                 "at": r.posted_at,
                 "status": r.status,
+                "affects_balance": not transfer,
             }
         )
     rows.sort(key=lambda x: x["sequence"])
     running = 0
     for row in rows:
-        running += row["amount"]
+        if row.get("affects_balance", True):
+            running += row["amount"]
         row["balance_after"] = running
     return rows

@@ -1,7 +1,7 @@
 from django.conf import settings
 from django.db import models
 
-from backend.core.models import UUIDModel
+from backend.core.models import Document, UUIDModel
 
 
 class ShiftStatus(models.TextChoices):
@@ -72,3 +72,21 @@ class ShiftClose(models.Model):
 
     class Meta:
         db_table = "cash_shift_close"
+
+
+class CashOutKind(models.TextChoices):
+    EXPENSE = "expense", "مصروف"
+    WITHDRAWAL = "withdrawal", "سحب"
+
+
+class CashOut(Document):
+    """مصروف أو سحب من درج الوردية المفتوحة؛ مستند معتمد بسبب، يُعكس ولا يُحذف."""
+
+    shift = models.ForeignKey(Shift, on_delete=models.PROTECT, related_name="cash_outs")
+    kind = models.CharField(max_length=12, choices=CashOutKind.choices)
+    amount = models.BigIntegerField()  # موجب؛ الحركة في الدرج سالبة
+    category = models.CharField(max_length=60, blank=True)  # كهرباء، نقل، ثلج…
+    reason = models.CharField(max_length=200)
+
+    class Meta(Document.Meta):
+        db_table = "cash_out"

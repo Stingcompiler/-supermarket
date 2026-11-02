@@ -23,6 +23,7 @@ CATALOG: dict[str, tuple[str, set, bool]] = {
     "sale.over_credit_limit": ("اعتماد تجاوز سقف الدين", {OWN, MGR}, True),
     "sale.negative_stock": ("اعتماد بيع برصيد سالب", {OWN, MGR}, True),
     "receipt.manual_allocation": ("تخصيص يدوي للسندات", {OWN, MGR}, True),
+    "cash.out": ("مصروفات وسحب من الدرج", {OWN, MGR}, True),
     "credit.apply": ("تطبيق رصيد العميل المقدم على ديونه", {OWN, MGR, CSH}, True),
     "debt.waive": ("إعفاء من دين", {OWN}, False),
     "opening_balance.post": ("أرصدة افتتاحية", {OWN}, False),

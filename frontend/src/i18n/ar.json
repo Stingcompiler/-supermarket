@@ -693,5 +693,18 @@
   "kind.write_off": "إعفاء",
   "kind.return_credit_note": "مرتجع (تخفيض)",
   "kind.return_credit": "مرتجع (رصيد)",
-  "ret.suggest": "اقتراح التسوية"
+  "ret.suggest": "اقتراح التسوية",
+  "cash.title": "مصروفات وسحب من الدرج",
+  "cash.expense": "مصروف",
+  "cash.withdrawal": "سحب",
+  "cash.amount": "المبلغ",
+  "cash.category": "البند (كهرباء، نقل…)",
+  "cash.reason": "السبب (إلزامي)",
+  "cash.add": "تسجيل",
+  "cash.reverse": "عكس",
+  "cash.reverseReason": "سبب العكس",
+  "cash.empty": "لا مصروفات في هذه الوردية.",
+  "cash.done": "سُجّل",
+  "cash.reversed": "معكوس",
+  "stmt.transfer": "تحويل بين الرصيد المقدم والدين — لا يغيّر الرصيد"
 }

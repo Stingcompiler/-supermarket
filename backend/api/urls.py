@@ -3,6 +3,7 @@ from django.urls import path
 from . import views_audit as AU
 from . import views_auth as A
 from . import views_backup as B
+from . import views_cash as CSH
 from . import views_catalog as C
 from . import views_debts as DB
 from . import views_drafts as D
@@ -43,6 +44,8 @@ urlpatterns = [
     path("shift/open/", S.OpenShiftView.as_view()),
     path("shift/<uuid:pk>/", S.ShiftDetailView.as_view()),
     path("shift/<uuid:pk>/close/", S.CloseShiftView.as_view()),
+    path("cash-outs/", CSH.CashOutsView.as_view()),
+    path("cash-outs/<uuid:pk>/reverse/", CSH.CashOutReverseView.as_view()),
     path("sales/", S.SalesView.as_view()),
     path("sales/<uuid:pk>/", S.SaleDetailView.as_view()),
     path("sales/search/", DB.SalesSearchView.as_view()),

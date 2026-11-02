@@ -5,6 +5,7 @@ export interface User {
   role: "owner" | "manager" | "cashier" | "stock" | "reports";
   role_label: string;
   language: string;
+  theme?: "system" | "light" | "dark";
   has_pin: boolean;
   perms: string[];
   is_active: boolean;
@@ -25,6 +26,7 @@ export interface AppStatus {
   app_version: string;
   accepting_writes: boolean;
   allow_negative_stock?: boolean;
+  language?: string;
 }
 
 export interface Product {

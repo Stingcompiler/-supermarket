@@ -1,5 +1,5 @@
-/* رموز التصميم — الثيم الفاتح (وثيقة التصميم القسم 7.1 و7.4).
-   الثيم الداكن يُضاف لاحقاً بمحدد [data-theme="dark"] بنفس الأسماء؛ ثيم ثالث = ملف رموز جديد.
+/* رموز التصميم — الثيم الفاتح (وثيقة التصميم القسم 7.1 و7.4) والداكن (7.3).
+   الثيم الداكن بمحدد [data-theme="dark"] بنفس الأسماء؛ ثيم ثالث = ملف رموز جديد بنفس الأسماء.
    ممنوع كتابة ألوان أو مقاسات داخل الشاشات: كل قيمة تأتي من هنا. */
 :root,
 [data-theme="light"] {
@@ -81,6 +81,47 @@
   /* الحركة */
   --motion-fast: 120ms;
   --motion-base: 180ms;
+}
+
+/* الثيم الداكن (وثيقة التصميم 7.3): الأسطح والنص والتوكيد فقط؛ الدلالات الثلاث ثابتة
+   بين الثيمين، وتُعرض دائماً بنقطة ونص لا باللون وحده. */
+[data-theme="dark"] {
+  color-scheme: dark;
+  --canvas: #111820;
+  --surface: #1a2430;
+  --surface-subtle: #243140;
+  --border: #46566a;
+  --border-row: #243140;
+  --text-primary: #f1f5f9;
+  --text-secondary: #b6c2cf;
+  --text-muted: #8a99ab;
+
+  --primary: #78d5b5;
+  --on-primary: #10251e;
+  --primary-soft: #1d3a33;
+  --primary-ink: #9ee6cc;
+  --primary-border: #3f7f6b;
+
+  --sidebar-bg: linear-gradient(180deg, #0d131a, #0a0f15);
+  --sidebar-active-shadow: 0 6px 16px rgba(120, 213, 181, 0.25);
+  --shift-bar-bg: linear-gradient(90deg, #0d131a, #12302a);
+  --shift-bar-subtle: #9ee6cc;
+  --focus-ring: 0 0 0 3px rgba(120, 213, 181, 0.25);
+}
+
+/* الطباعة بخلفية بيضاء دائماً مهما كان الثيم */
+@media print {
+  [data-theme="dark"] {
+    color-scheme: light;
+    --canvas: #ffffff;
+    --surface: #ffffff;
+    --surface-subtle: #f1f3f5;
+    --border: #e5e9ee;
+    --border-row: #f1f3f5;
+    --text-primary: #000000;
+    --text-secondary: #333333;
+    --text-muted: #555555;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {

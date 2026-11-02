@@ -16,7 +16,8 @@ DEFAULTS = {
     "backup_volume_id": "",
     "backup_key_fingerprint": "",
     "backup_retention": {"daily": 7, "weekly": 4, "monthly": 3},
-    "language": "ar",
+    "language": "ar",  # لغة المتجر الافتراضية (شاشة الدخول)
+    "receipt_language": "ar",  # لغة الإيصال: إعداد مستقل (أمر العمل 9)
 }
 
 

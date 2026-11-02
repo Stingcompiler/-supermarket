@@ -44,6 +44,7 @@ def user_json(u: User) -> dict:
         "role": u.role_id,
         "role_label": u.role.name_ar,
         "language": u.language,
+        "theme": u.theme,
         "has_pin": bool(u.pin_hash),
     }
 
@@ -67,6 +68,7 @@ class StatusView(APIView):
                 "app_version": app_version(),
                 "accepting_writes": runtime.accepting_writes(),
                 "allow_negative_stock": bool(store and store.allow_negative_stock),
+                "language": store_settings.load()["language"],
             }
         )
 
@@ -221,9 +223,33 @@ class LogoutView(APIView):
         return Response({"ok": True})
 
 
+LANGUAGES = ("ar", "en")
+THEMES = ("system", "light", "dark")
+
+
 class MeView(APIView):
     def get(self, request):
         return Response({"user": user_json(request.user)})
+
+    def patch(self, request):
+        """تفضيلات الموظف نفسه: اللغة والمظهر (أمر العمل 9: لغة الموظف تُحفظ له)."""
+        u = request.user
+        fields = []
+        if "language" in request.data:
+            if request.data["language"] not in LANGUAGES:
+                return Response({"error": "invalid", "detail": "اللغة ar أو en"}, status=422)
+            u.language = request.data["language"]
+            fields.append("language")
+        if "theme" in request.data:
+            if request.data["theme"] not in THEMES:
+                return Response(
+                    {"error": "invalid", "detail": "المظهر system أو light أو dark"}, status=422
+                )
+            u.theme = request.data["theme"]
+            fields.append("theme")
+        if fields:
+            u.save(update_fields=fields)
+        return Response({"user": user_json(u)})
 
 
 class StaffSerializer(serializers.Serializer):

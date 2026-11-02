@@ -15,6 +15,10 @@ export function setLang(lang: Lang): void {
   document.documentElement.dir = lang === "ar" ? "rtl" : "ltr";
 }
 
+export function getLang(): Lang {
+  return current;
+}
+
 export function t(key: MessageKey): string {
   return catalogs[current][key] ?? ar[key] ?? key;
 }

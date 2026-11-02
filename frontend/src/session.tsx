@@ -1,5 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
 import { get, HttpError, post } from "./http";
+import { setLang, type Lang } from "./i18n";
+import { applyTheme, type ThemePref } from "./theme";
 import type { AppStatus, User } from "./types";
 
 interface SessionValue {
@@ -44,6 +46,12 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     setUser(null);
   }, []);
 
+  // لغة الموظف إن دخل، وإلا لغة المتجر الافتراضية (شاشة الدخول). تُطبَّق قبل الرسم.
+  const lang: Lang = user?.language === "en" || (!user && status?.language === "en") ? "en" : "ar";
+  const theme = (user?.theme ?? "system") as ThemePref;
+  setLang(lang);
+  useEffect(() => applyTheme(theme), [theme]);
+
   return (
     <Ctx.Provider
       value={{
@@ -56,9 +64,14 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         logout,
       }}
     >
-      {children}
+      {/* تبديل اللغة يعيد رسم الشجرة كاملة بالنصوص والاتجاه الجديدين */}
+      <LangBoundary key={lang}>{children}</LangBoundary>
     </Ctx.Provider>
   );
+}
+
+function LangBoundary({ children }: { children: ReactNode }) {
+  return <>{children}</>;
 }
 
 export function useSession(): SessionValue {

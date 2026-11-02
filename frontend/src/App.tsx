@@ -13,6 +13,7 @@ import { ImportScreen } from "./screens/ImportScreen";
 import { InventoryScreen } from "./screens/InventoryScreen";
 import { LoginScreen } from "./screens/LoginScreen";
 import { PosScreen } from "./screens/pos/PosScreen";
+import { PreferencesScreen } from "./screens/PreferencesScreen";
 import { ProductDetailScreen } from "./screens/ProductDetailScreen";
 import { ProductsScreen } from "./screens/ProductsScreen";
 import { PurchaseEditor, PurchasesScreen } from "./screens/PurchasesScreen";
@@ -86,6 +87,7 @@ function AppRoutes() {
       <Route path="/audit" element={<AuditScreen />} />
       <Route path="/alerts" element={<AlertsScreen />} />
       <Route path="/settings/sounds" element={<SoundsScreen />} />
+      <Route path="/settings/preferences" element={<PreferencesScreen />} />
       {!readOnly && <Route path="/reader/open" element={<ReaderOpenScreen />} />}
       {!readOnly && <Route path="/restore" element={<RestoreWizard />} />}
       <Route path="*" element={<Navigate to={home} replace />} />

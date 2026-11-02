@@ -1006,5 +1006,6 @@
   "settings.body.audit": "The log of sensitive operations: who did what and when.",
   "settings.body.license": "License status and installing a license file.",
   "settings.body.update": "Current version, how to update, and update history.",
-  "settings.body.components": "The tokens and components sheet for design review."
+  "settings.body.components": "The tokens and components sheet for design review.",
+  "audit.raw": "Show raw"
 }

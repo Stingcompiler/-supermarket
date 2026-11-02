@@ -1006,5 +1006,6 @@
   "settings.body.audit": "سجل العمليات الحساسة: من فعل ماذا ومتى.",
   "settings.body.license": "حالة الترخيص وتثبيت ملف الترخيص.",
   "settings.body.update": "الإصدار الحالي وطريقة التحديث وسجل التحديثات.",
-  "settings.body.components": "ورقة الرموز والمكونات لمراجعة التصميم."
+  "settings.body.components": "ورقة الرموز والمكونات لمراجعة التصميم.",
+  "audit.raw": "عرض الخام"
 }

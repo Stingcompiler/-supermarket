@@ -4,6 +4,7 @@ import { AppShell } from "../components/Shell";
 import { DataTable, Field } from "../components/ui";
 import { dateTime } from "../format";
 import { get } from "../http";
+import { actionLabel, detailPairs } from "../auditText";
 import { t } from "../i18n";
 
 interface Event {
@@ -81,10 +82,24 @@ export function AuditScreen() {
             id: String(r.sequence),
             cells: {
               seq: <span className="ltr">{r.sequence}</span>,
-              at: <span className="ltr">{dateTime(r.at)}</span>,
+              at: <span className="ltr nowrap">{dateTime(r.at)}</span>,
               actor: r.actor,
-              action: <span className="ltr">{r.action}</span>,
-              details: <code className="ltr payload">{JSON.stringify(r.payload)}</code>,
+              action: <span title={r.action}>{actionLabel(r.action)}</span>,
+              details: (
+                <div className="audit-details">
+                  <span className="audit-pairs">
+                    {detailPairs(r.payload).map(([label, value]) => (
+                      <span key={label} className="audit-pair">
+                        <span className="hint">{label}:</span> <bdi>{value}</bdi>
+                      </span>
+                    ))}
+                  </span>
+                  <details className="audit-raw">
+                    <summary>{t("audit.raw")}</summary>
+                    <code className="ltr payload">{JSON.stringify(r.payload, null, 1)}</code>
+                  </details>
+                </div>
+              ),
             },
           }))}
         />

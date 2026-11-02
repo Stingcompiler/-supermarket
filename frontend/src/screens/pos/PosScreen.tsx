@@ -72,6 +72,8 @@ export function PosScreen() {
   const [dialog, setDialog] = useState<DialogState>(null);
   const [locked, setLocked] = useState<string | null>(null);
   const [supervisorReason, setSupervisorReason] = useState<"credit" | "negative">("credit");
+  // الرصيد المقدم للعميل يُستخدم افتراضياً إن وُجد؛ الخادم يطبّقه ويحسب الأرقام النهائية
+  const [useCredit, setUseCredit] = useState(true);
   const searchRef = useRef<HTMLInputElement>(null);
   const keyRef = useRef<string | null>(null);
 
@@ -570,6 +572,17 @@ export function PosScreen() {
                     onChange={(e) => setBankRef(e.target.value)}
                   />
                 </div>
+              )}
+              {customer && customer.credit > 0 && (
+                <label className="check">
+                  <input
+                    type="checkbox"
+                    checked={useCredit}
+                    onChange={(e) => setUseCredit(e.target.checked)}
+                  />
+                  {t("pos.useCredit")} — {t("pos.creditAvailable")}{" "}
+                  <MoneyValue amount={customer.credit} />
+                </label>
               )}
               {addedDebt > 0 && (
                 <div

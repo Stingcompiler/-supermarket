@@ -6,6 +6,7 @@ import { AppShell } from "../components/Shell";
 import {
   BigAmountInput,
   DataTable,
+  Dialog,
   Field,
   InlineError,
   MetricCard,
@@ -28,6 +29,7 @@ interface Row {
   at: string;
   status?: string;
   balance_after: number;
+  id?: string;
 }
 
 interface Statement {
@@ -45,6 +47,7 @@ interface Statement {
 }
 
 interface ReceiptResult {
+  id: string;
   number: string;
   amount: number;
   allocated: number;
@@ -66,6 +69,8 @@ export function StatementScreen() {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [key, setKey] = useState(newKey);
+  const [dialog, setDialog] = useState<null | "waive" | "opening" | { reverse: Row }>(null);
+  const [printNote, setPrintNote] = useState<string | null>(null);
 
   const load = useCallback(() => {
     get<Statement>(`/api/customers/${id}/statement/`)
@@ -102,6 +107,19 @@ export function StatementScreen() {
       setError(err instanceof HttpError ? err.message : String(err));
     } finally {
       setBusy(false);
+    }
+  };
+
+  const act = async (fn: () => Promise<unknown>, ok: string) => {
+    setNote(null);
+    setError(null);
+    try {
+      await fn();
+      setNote(ok);
+      setDialog(null);
+      load();
+    } catch (err) {
+      setError(err instanceof HttpError ? err.message : String(err));
     }
   };
 
@@ -154,9 +172,34 @@ export function StatementScreen() {
           tone={c.overdue ? "warning" : undefined}
         />
       </div>
+      {!readOnly && (
+        <div className="row">
+          {c.credit > 0 && c.receivable > 0 && can(user, "credit.apply") && (
+            <Button
+              onClick={() =>
+                act(
+                  () => post(`/api/customers/${id}/apply-credit/`, {}, newKey()),
+                  t("stmt.creditApplied"),
+                )
+              }
+            >
+              {t("stmt.applyCredit")}
+            </Button>
+          )}
+          {c.receivable > 0 && can(user, "debt.waive") && (
+            <Button variant="danger" onClick={() => setDialog("waive")}>
+              {t("stmt.waive")}
+            </Button>
+          )}
+          {can(user, "opening_balance.post") && (
+            <Button onClick={() => setDialog("opening")}>{t("stmt.opening")}</Button>
+          )}
+        </div>
+      )}
       <div className="split">
         <section className="card split-main">
           {note && <Alert tone="success" title={note} />}
+          <InlineError message={dialog ? null : error} />
           {st.pending_transfers.map((p) => (
             <div key={p.id} className="ledger-pending" data-tone="warning">
               <StatusBadge tone="warning">{t("stmt.pending")}</StatusBadge>
@@ -183,6 +226,7 @@ export function StatementScreen() {
               { key: "type", label: t("stmt.type") },
               { key: "amount", label: t("stmt.amount"), align: "end" },
               { key: "after", label: t("stmt.after"), align: "end" },
+              { key: "actions", label: "" },
             ]}
             rows={st.rows.map((r) => ({
               id: `${r.type}-${r.sequence}`,
@@ -202,6 +246,17 @@ export function StatementScreen() {
                 ),
                 amount: <MoneyValue amount={r.amount} />,
                 after: <MoneyValue amount={r.balance_after} />,
+                actions:
+                  !readOnly &&
+                  r.type === "receipt" &&
+                  r.status === "posted" &&
+                  r.amount < 0 &&
+                  ["collection", "credit_applied", "write_off"].includes(r.kind) &&
+                  can(user, r.kind === "write_off" ? "debt.waive" : "sale.return") ? (
+                    <Button size="sm" variant="text" onClick={() => setDialog({ reverse: r })}>
+                      {t("stmt.reverseReceipt")}
+                    </Button>
+                  ) : null,
               },
             }))}
           />
@@ -231,7 +286,29 @@ export function StatementScreen() {
                     </dd>
                   </dl>
                 </Alert>
-                <Button onClick={() => setResult(null)}>{t("common.done")}</Button>
+                <div className="row">
+                  <Button
+                    onClick={async () => {
+                      try {
+                        await post(`/api/receipts/${result.id}/print/`, {});
+                        setPrintNote(t("pay.printed"));
+                      } catch (err) {
+                        setPrintNote(err instanceof HttpError ? err.message : String(err));
+                      }
+                    }}
+                  >
+                    {t("pay.printReceipt")}
+                  </Button>
+                  <Button
+                    onClick={() => {
+                      setResult(null);
+                      setPrintNote(null);
+                    }}
+                  >
+                    {t("common.done")}
+                  </Button>
+                </div>
+                {printNote && <p>{printNote}</p>}
               </div>
             ) : (
               <div className="stack">
@@ -300,6 +377,182 @@ export function StatementScreen() {
           </aside>
         )}
       </div>
+      {dialog === "waive" && (
+        <WaiveDialog
+          customerId={id!}
+          max={c.receivable}
+          error={error}
+          onClose={() => setDialog(null)}
+          onSubmit={(amount, reason) =>
+            act(
+              () => post(`/api/customers/${id}/waive/`, { amount, reason }, newKey()),
+              t("stmt.waived"),
+            )
+          }
+        />
+      )}
+      {dialog === "opening" && (
+        <OpeningBalanceDialog
+          target={{ customer_id: id! }}
+          error={error}
+          onClose={() => setDialog(null)}
+          onSubmit={(body) =>
+            act(() => post("/api/opening-balances/", body, newKey()), t("stmt.openingDone"))
+          }
+        />
+      )}
+      {dialog !== null && typeof dialog === "object" && (
+        <ReverseDialog
+          row={dialog.reverse}
+          error={error}
+          onClose={() => setDialog(null)}
+          onSubmit={(reason) =>
+            act(
+              () => post(`/api/receipts/${dialog.reverse.id}/reverse/`, { reason }, newKey()),
+              t("stmt.reversedOk"),
+            )
+          }
+        />
+      )}
     </AppShell>
+  );
+}
+
+function WaiveDialog(props: {
+  customerId: string;
+  max: number;
+  error: string | null;
+  onClose: () => void;
+  onSubmit: (amount: number, reason: string) => void;
+}) {
+  const [amount, setAmount] = useState("");
+  const [reason, setReason] = useState("");
+  const value = parseAmount(amount);
+  return (
+    <Dialog
+      title={t("stmt.waive")}
+      onClose={props.onClose}
+      tone="danger"
+      footer={
+        <Button
+          variant="danger"
+          disabled={!value || !reason.trim()}
+          onClick={() => value && props.onSubmit(value, reason)}
+        >
+          {t("common.confirm")}
+        </Button>
+      }
+    >
+      <BigAmountInput
+        label={`${t("stmt.waiveAmount")} (≤ ${money(props.max)})`}
+        value={amount}
+        onChange={setAmount}
+      />
+      <Field
+        label={t("stmt.waiveReason")}
+        value={reason}
+        onChange={(e) => setReason(e.target.value)}
+      />
+      <InlineError message={props.error} />
+    </Dialog>
+  );
+}
+
+export function OpeningBalanceDialog(props: {
+  target: { customer_id?: string; supplier_id?: string };
+  error: string | null;
+  onClose: () => void;
+  onSubmit: (body: Record<string, unknown>) => void;
+}) {
+  const [f, setF] = useState({
+    amount: "",
+    as_of: new Date().toISOString().slice(0, 10),
+    due: "",
+    note: "",
+  });
+  const value = parseAmount(f.amount);
+  return (
+    <Dialog
+      title={t("stmt.opening")}
+      onClose={props.onClose}
+      footer={
+        <Button
+          variant="primary"
+          disabled={!value || !f.as_of}
+          onClick={() =>
+            value &&
+            props.onSubmit({
+              ...props.target,
+              amount: value,
+              as_of: f.as_of,
+              due_date: f.due || null,
+              note: f.note,
+            })
+          }
+        >
+          {t("common.save")}
+        </Button>
+      }
+    >
+      <p className="hint">{t("stmt.openingHint")}</p>
+      <BigAmountInput
+        label={t("stmt.openingAmount")}
+        value={f.amount}
+        onChange={(v) => setF({ ...f, amount: v })}
+      />
+      <div className="grid-2">
+        <Field
+          label={t("stmt.openingAsOf")}
+          type="date"
+          className="ltr"
+          value={f.as_of}
+          onChange={(e) => setF({ ...f, as_of: e.target.value })}
+        />
+        <Field
+          label={t("stmt.openingDue")}
+          type="date"
+          className="ltr"
+          value={f.due}
+          onChange={(e) => setF({ ...f, due: e.target.value })}
+        />
+      </div>
+      <Field
+        label={t("stmt.openingNote")}
+        value={f.note}
+        onChange={(e) => setF({ ...f, note: e.target.value })}
+      />
+      <InlineError message={props.error} />
+    </Dialog>
+  );
+}
+
+function ReverseDialog(props: {
+  row: Row;
+  error: string | null;
+  onClose: () => void;
+  onSubmit: (reason: string) => void;
+}) {
+  const [reason, setReason] = useState("");
+  return (
+    <Dialog
+      title={`${t("stmt.reverseReceipt")} ${props.row.ref}`}
+      onClose={props.onClose}
+      tone="warning"
+      footer={
+        <Button variant="danger" disabled={!reason.trim()} onClick={() => props.onSubmit(reason)}>
+          {t("stmt.reverseReceipt")}
+        </Button>
+      }
+    >
+      <p>
+        <MoneyValue amount={-props.row.amount} />
+      </p>
+      <Field
+        label={t("stmt.reverseReason")}
+        value={reason}
+        onChange={(e) => setReason(e.target.value)}
+      />
+      <InlineError message={props.error} />
+    </Dialog>
   );
 }

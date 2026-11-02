@@ -326,9 +326,12 @@ class CustomerStatementView(APIView):
         rows = statement(c.id)
         sale_ids = {r["ref"] for r in rows if r["type"] == "entry"}
         numbers = dict(Sale.objects.filter(id__in=sale_ids).values_list("id", "number"))
+        receipt_ids = dict(CustomerReceipt.objects.filter(customer=c).values_list("number", "id"))
         for r in rows:
             if r["type"] == "entry":
                 r["ref"] = numbers.get(_uuid(r["ref"]), r["ref"])
+            else:
+                r["id"] = str(receipt_ids.get(r["ref"], ""))
             r["at"] = r["at"].isoformat()
         pending = [
             {
@@ -565,6 +568,7 @@ class SaleCreateSerializer(serializers.Serializer):
     customer_id = serializers.UUIDField(required=False, allow_null=True)
     note = serializers.CharField(max_length=300, required=False, allow_blank=True)
     supervisor = serializers.DictField(required=False)
+    use_credit = serializers.BooleanField(default=False)
 
 
 def sale_json(s: Sale) -> dict:
@@ -654,6 +658,7 @@ class SalesView(APIView):
             customer_id=str(d["customer_id"]) if d.get("customer_id") else None,
             note=d.get("note", ""),
             approved_by_id=str(approved_by.id) if approved_by else None,
+            use_credit=d.get("use_credit", False),
         )
         res = posting.post_sale(request.user, data, key)
         sale = Sale.objects.select_related("customer", "posted_by").get(pk=res.document_id)

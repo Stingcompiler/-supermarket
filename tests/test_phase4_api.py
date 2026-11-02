@@ -214,3 +214,29 @@ def test_payment_and_return_receipts_print(world, tmp_path, monkeypatch):
     ).json()
     r = _do(c, "post", f"/api/sales-returns/{ret['id']}/print/", {"copy": True})
     assert r.status_code == 200
+
+
+def test_sale_with_use_credit_via_api(world):
+    c, cust = world["owner"], world["customer"]
+    _do(
+        c,
+        "post",
+        f"/api/customers/{cust.id}/receipts/",
+        {"amount": 7_000, "method": "cash"},
+        key="r1",
+    )  # رصيد 3,000
+    r = _do(
+        c,
+        "post",
+        "/api/sales/",
+        {
+            "lines": [{"product_id": str(world["sugar"].id), "qty_milli": 1_000}],
+            "payments": [{"method": "credit", "amount": 1_500}],
+            "customer_id": str(cust.id),
+            "use_credit": True,
+        },
+        key="s2",
+    )
+    assert r.status_code == 201 and r.json()["result"]["credit_used"] == 1_500
+    pos = compute_position(cust.id)
+    assert (pos.receivable, pos.credit) == (0, 1_500)

@@ -6,6 +6,7 @@ import { AuditScreen } from "./screens/AuditScreen";
 import { BackupCenter } from "./screens/BackupCenter";
 import { CustomersScreen } from "./screens/CustomersScreen";
 import { DashboardScreen } from "./screens/DashboardScreen";
+import { DebtReportsScreen } from "./screens/DebtReportsScreen";
 import { ImportScreen } from "./screens/ImportScreen";
 import { InventoryScreen } from "./screens/InventoryScreen";
 import { LoginScreen } from "./screens/LoginScreen";
@@ -15,6 +16,7 @@ import { ProductsScreen } from "./screens/ProductsScreen";
 import { PurchaseEditor, PurchasesScreen } from "./screens/PurchasesScreen";
 import { ReaderOpenScreen } from "./screens/ReaderOpenScreen";
 import { RepriceScreen } from "./screens/RepriceScreen";
+import { SaleDetailScreen, SalesScreen } from "./screens/SalesScreen";
 import { RestoreWizard } from "./screens/RestoreWizard";
 import { SetupWizard } from "./screens/SetupWizard";
 import { ShiftScreen } from "./screens/ShiftScreen";
@@ -61,6 +63,9 @@ function AppRoutes() {
     <Routes>
       <Route path="/dashboard" element={<DashboardScreen />} />
       {!readOnly && canSell(user) && <Route path="/pos" element={<PosScreen />} />}
+      <Route path="/sales" element={<SalesScreen />} />
+      <Route path="/sales/:id" element={<SaleDetailScreen />} />
+      <Route path="/reports/debts" element={<DebtReportsScreen />} />
       <Route path="/customers" element={<CustomersScreen />} />
       <Route path="/customers/:id" element={<StatementScreen />} />
       <Route path="/products" element={<ProductsScreen />} />

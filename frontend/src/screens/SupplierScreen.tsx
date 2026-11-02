@@ -14,6 +14,8 @@ import {
 import { dateTime, parseAmount } from "../format";
 import { get, HttpError, post } from "../http";
 import { t, type MessageKey } from "../i18n";
+import { can, useSession } from "../session";
+import { OpeningBalanceDialog } from "./StatementScreen";
 
 interface Row {
   sequence: number;
@@ -40,6 +42,8 @@ export function SupplierScreen() {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const key = useRef<string | null>(null);
+  const [opening, setOpening] = useState(false);
+  const { user } = useSession();
 
   const load = useCallback(() => {
     get<Statement>(`/api/suppliers/${id}/statement/`)
@@ -85,6 +89,27 @@ export function SupplierScreen() {
     t((r.type === "entry" ? `sup.entry.${r.kind}` : `sup.payment.${r.kind}`) as MessageKey);
   return (
     <AppShell title={`${t("sup.statement")} — ${st.supplier.name}`}>
+      {can(user, "opening_balance.post") && (
+        <div className="row">
+          <Button onClick={() => setOpening(true)}>{t("stmt.opening")}</Button>
+        </div>
+      )}
+      {opening && (
+        <OpeningBalanceDialog
+          target={{ supplier_id: id! }}
+          error={error}
+          onClose={() => setOpening(false)}
+          onSubmit={async (body) => {
+            try {
+              await post("/api/opening-balances/", body, crypto.randomUUID());
+              setOpening(false);
+              load();
+            } catch (err) {
+              setError(err instanceof HttpError ? err.message : String(err));
+            }
+          }}
+        />
+      )}
       <div className="metrics">
         <MetricCard
           label={t("sup.payable")}

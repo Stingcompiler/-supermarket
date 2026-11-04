@@ -9,6 +9,17 @@ from .errors import CorruptArchiveError
 FORMAT = "rafbackup/1"
 CIPHER = "aes-256-gcm"
 COMPRESSION = "zstd"
+# حدود معاملات Argon2id المقبولة من manifest (غير مصادَق عليه قبل فك الحمولة): تمنع ملفاً
+# خبيثاً من تعليق الجهاز أو استنزاف ذاكرته عند الاستعادة. معاملاتنا 3 / 64 م.ب / 1.
+KDF_LIMITS = {"time_cost": (1, 10), "memory_kib": (8 * 1024, 512 * 1024), "parallelism": (1, 8)}
+
+
+def _int(value, low: int | None = None, high: int | None = None) -> int:
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise ValueError("int expected")
+    if (low is not None and value < low) or (high is not None and value > high):
+        raise ValueError("out of range")
+    return value
 
 
 @dataclass
@@ -55,7 +66,23 @@ class Manifest:
             uuid.UUID(data["backup_id"])
             uuid.UUID(data["store_id"])
             bytes.fromhex(data["nonce"])
-            bytes.fromhex(data["kdf"]["salt"])
+            kdf = data["kdf"]
+            if not isinstance(kdf, dict) or kdf.get("name") != "argon2id":
+                raise ValueError("kdf")
+            bytes.fromhex(kdf["salt"])
+            for name, (low, high) in KDF_LIMITS.items():
+                _int(kdf.get(name), low, high)
+            for name in ("schema_version", "last_sequence", "payload_size"):
+                _int(data[name], 0)
+            files = data.get("files", [])
+            if not isinstance(files, list):
+                raise ValueError("files")
+            for f in files:
+                if not (isinstance(f, dict) and isinstance(f.get("path"), str)):
+                    raise ValueError("file entry")
+                if not isinstance(f.get("sha256"), str):
+                    raise ValueError("file sha256")
+                _int(f.get("size"), 0)
         except (ValueError, KeyError, TypeError) as exc:
             raise CorruptArchiveError("manifest بقيم غير صالحة") from exc
         if data["cipher"] != CIPHER or data["compression"] != COMPRESSION:

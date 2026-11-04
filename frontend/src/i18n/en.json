@@ -1148,5 +1148,7 @@
   "audit.field.as_of": "Date",
   "audit.field.due_date": "Due date",
   "audit.yes": "Yes",
-  "audit.no": "No"
+  "audit.no": "No",
+  "reader.olderWarning": "This backup is older than one already opened on this device; newer transactions may be missing.",
+  "reader.openAnyway": "Open anyway"
 }

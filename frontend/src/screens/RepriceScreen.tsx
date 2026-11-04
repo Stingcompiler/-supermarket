@@ -13,7 +13,7 @@ import {
   StatusBadge,
 } from "../components/ui";
 import { dateTime } from "../format";
-import { get, HttpError, post } from "../http";
+import { get, HttpError, newKey, post } from "../http";
 import { t } from "../i18n";
 import type { Product } from "../types";
 
@@ -63,6 +63,7 @@ export function RepriceScreen() {
   const [rounding, setRounding] = useState(0);
   const [note, setNote] = useState("");
   const [preview, setPreview] = useState<Change[] | null>(null);
+  const [applyKey, setApplyKey] = useState(newKey);
   const [jobs, setJobs] = useState<Job[]>([]);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -123,7 +124,9 @@ export function RepriceScreen() {
     setBusy(true);
     setError(null);
     try {
-      const job = await post<Job>("/api/reprice/jobs/", b);
+      // مفتاح تكرار واحد للمعاينة الجارية: إعادة الإرسال أو النقر المزدوج لا يضاعف الزيادة
+      const job = await post<Job>("/api/reprice/jobs/", b, applyKey);
+      setApplyKey(newKey());
       setMessage(`${t("rep.done")} — ${job.changes} ${t("rep.changes")}`);
       setPreview(null);
       load();

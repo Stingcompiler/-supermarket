@@ -159,6 +159,23 @@ def _balance(product: Product) -> StockBalance:
     return balance
 
 
+def _assert_no_open_count(products) -> None:
+    """كل حركة مخزون على صنف في جلسة جرد مفتوحة ممنوعة حتى تُعتمد الجلسة أو تُلغى (D-120).
+
+    اعتماد الجرد يحسب الفرق على الرصيد الحالي؛ لو مرّ شراء أو مرتجع أو تسوية أثناء الجلسة
+    لشُطب عند الاعتماد كأنه فقد. لذلك القفل على كل الحركات لا على البيع وحده.
+    """
+    locked = set(
+        InventoryCountLine.objects.filter(
+            count__status="draft", product_id__in=[p.id for p in products]
+        ).values_list("product__name_ar", flat=True)
+    )
+    if locked:
+        raise InvalidDocument(
+            "الصنف في جلسة جرد مفتوحة؛ أكمل الجرد أولاً: " + "، ".join(sorted(locked))
+        )
+
+
 def _refresh_customer(customer: Customer) -> None:
     pos = compute_position(customer.id)
     customer.receivable_balance = pos.receivable
@@ -317,7 +334,8 @@ def close_shift(
 def post_opening_stock(
     actor: User, product_id, qty_milli: int, cost_milli: int, idempotency_key: str, now=None
 ) -> PostResult:
-    _require_perm(actor, "inventory.count", "رصيد مخزون افتتاحي")
+    # الرصيد الافتتاحي يضع تكلفة المخزون، فهو من «المشتريات والتكلفة» (أمر العمل 5) لا من الجرد
+    _require_perm(actor, "purchase.manage", "رصيد مخزون افتتاحي")
     check_milli(qty_milli)
     check_milli(cost_milli, name="cost_milli")
     payload = {"product_id": str(product_id), "qty_milli": qty_milli, "cost_milli": cost_milli}
@@ -326,6 +344,7 @@ def post_opening_stock(
         product = Product.objects.get(pk=product_id)
         if not product.is_weighed and qty_milli % MILLI:
             raise InvalidDocument("الصنف غير الموزون يقبل مضاعفات الوحدة فقط")
+        _assert_no_open_count([product])
         balance = _balance(product)
         new = costing.receive(
             costing.Balance(balance.qty_milli, balance.avg_cost_milli), qty_milli, cost_milli
@@ -486,15 +505,7 @@ def post_sale(actor: User, data: SaleInput, idempotency_key: str, now=None) -> P
             )
 
         # قفل البيع على أصناف جلسة جرد مفتوحة (أمر العمل 6.2)
-        locked = set(
-            InventoryCountLine.objects.filter(
-                count__status="draft", product_id__in=[ln["product"].id for ln in prepared]
-            ).values_list("product__name_ar", flat=True)
-        )
-        if locked:
-            raise InvalidDocument(
-                "الصنف في جلسة جرد مفتوحة؛ أكمل الجرد أولاً: " + "، ".join(sorted(locked))
-            )
+        _assert_no_open_count([ln["product"] for ln in prepared])
 
         # المخزون: فحص الكفاية ثم الصرف بالمتوسط الحالي؛ السالب بإعداد المتجر واعتماد مشرف
         store = Store.objects.first()
@@ -520,6 +531,16 @@ def post_sale(actor: User, data: SaleInput, idempotency_key: str, now=None) -> P
             ln["provisional"] = bal.qty_milli < ln["base_qty"]
             bal.qty_milli = new.qty_milli
             ln["cost"] = cost
+        # من أجاز البيع بالسالب يُسجَّل في نتيجة الاعتماد وتدقيقه (أمر العمل 6.2)
+        negative_products = [ln["product"].name_ar for ln in prepared if ln["provisional"]]
+        negative_info = (
+            {
+                "negative_stock_approved_by": str(approver.id),
+                "negative_stock_products": negative_products,
+            }
+            if negative_products
+            else {}
+        )
 
         sale = Sale.objects.create(
             number=next_number("SAL"),
@@ -635,6 +656,7 @@ def post_sale(actor: User, data: SaleInput, idempotency_key: str, now=None) -> P
             "credit": credit_part,
             **credit_info,
             **discount_info,
+            **negative_info,
         }
         audit(actor, "sale.post", "sale", sale.id, result)
         return sale.id, result
@@ -821,6 +843,7 @@ def reverse_sale(actor: User, sale_id, reason: str, idempotency_key: str, shift_
             if not shift_id:
                 raise ShiftError("رد النقد يحتاج وردية مفتوحة")
             shift = _open_shift(shift_id)
+        _assert_no_open_count([ln.product for ln in sale.lines.select_related("product")])
 
         reversal = Sale.objects.create(
             number=next_number("SAL"),
@@ -1032,6 +1055,7 @@ def post_purchase(actor: User, purchase_id, idempotency_key: str, now=None) -> P
         lines = list(purchase.lines.select_related("product", "product_unit"))
         if not lines:
             raise InvalidDocument("الفاتورة بلا بنود")
+        _assert_no_open_count([line.product for line in lines])
         total = 0
         for line in lines:
             check_milli(line.qty_milli)
@@ -1108,6 +1132,7 @@ def post_purchase_return(actor: User, return_id, idempotency_key: str, now=None)
         )
         if not lines:
             raise InvalidDocument("المرتجع بلا بنود")
+        _assert_no_open_count([rl.purchase_line.product for rl in lines])
         total = 0
         for rl in lines:
             pl = rl.purchase_line
@@ -1292,6 +1317,7 @@ def post_adjustment(actor: User, adjustment_id, idempotency_key: str, now=None) 
             raise InvalidDocument("التسوية ليست مسودة")
         if adj.qty_milli == 0:
             raise InvalidDocument("كمية التسوية صفر")
+        _assert_no_open_count([adj.product])
         _apply_adjustment(adj, actor, now, MovementKind.ADJUSTMENT)
         adj.number = next_number("ADJ")
         adj.status = "posted"
@@ -1319,6 +1345,7 @@ def reverse_adjustment(actor: User, adjustment_id, reason: str, idempotency_key:
         orig = Adjustment.objects.select_related("product").get(pk=adjustment_id)
         if orig.status != "posted":
             raise AlreadyReversed("التسوية معكوسة أو غير معتمدة")
+        _assert_no_open_count([orig.product])
         rev = Adjustment.objects.create(
             product=orig.product,
             qty_milli=-orig.qty_milli,
@@ -1633,7 +1660,8 @@ def post_opening_balance(
 @dataclass(frozen=True)
 class ReturnLineInput:
     sale_line_id: str
-    qty_milli: int  # بوحدة البيع الأصلية
+    qty_milli: int | None = None  # بوحدة البيع الأصلية
+    base_qty_milli: int | None = None  # أو بالوحدة الأساسية (عبوة من كرتونة)؛ أحدهما لا كلاهما
 
 
 @dataclass(frozen=True)
@@ -1685,27 +1713,38 @@ def post_sales_return(actor: User, data: ReturnInput, idempotency_key: str, now=
         prepared = []
         for item in data.lines:
             line = SaleLine.objects.select_related("product").get(pk=item.sale_line_id, sale=sale)
-            check_milli(item.qty_milli)
-            returned = (
+            # الكمية بوحدة البيع أو بالوحدة الأساسية؛ الحساب والمتبقي بالوحدة الأساسية دائماً
+            # حتى يمكن رد عبوة واحدة من فاتورة بيعت بالكرتونة (أمر العمل، القسم 11)
+            if (item.qty_milli is None) == (item.base_qty_milli is None):
+                raise InvalidDocument("حدد كمية المرتجع بوحدة البيع أو بالوحدة الأساسية")
+            if item.base_qty_milli is not None:
+                check_milli(item.base_qty_milli)
+                base_qty = item.base_qty_milli
+                qty_milli = base_qty * MILLI // line.unit_factor_milli  # للعرض بوحدة البيع
+            else:
+                check_milli(item.qty_milli)
+                qty_milli = item.qty_milli
+                base_qty = qty_milli * line.unit_factor_milli // MILLI
+            returned_base = (
                 SalesReturnLine.objects.filter(
                     sale_line=line, sales_return__status=DocumentStatus.POSTED
-                ).aggregate(s=Sum("qty_milli"))["s"]
+                ).aggregate(s=Sum("base_qty_milli"))["s"]
                 or 0
             )
-            left = line.qty_milli - returned
-            if item.qty_milli <= 0 or item.qty_milli > left:
+            left = line.base_qty_milli - returned_base
+            if base_qty <= 0 or base_qty > left:
                 raise InvalidDocument(
                     f"{line.product.name_ar}: الكمية القابلة للرد {left / MILLI:g}", available=left
                 )
-            if not line.product.is_weighed and item.qty_milli % MILLI:
+            if not line.product.is_weighed and base_qty % MILLI:
                 raise InvalidDocument(f"{line.product.name_ar}: كمية صحيحة فقط")
             # قيمة المرتجع بنسبة الكمية من صافي البند (السعر التاريخي بعد خصمه)، تقريب نصف لأعلى
-            amount = round_to_pound(Decimal(line.total) * item.qty_milli / line.qty_milli)
-            base_qty = item.qty_milli * line.unit_factor_milli // MILLI
-            prepared.append((line, item.qty_milli, base_qty, amount))
+            amount = round_to_pound(Decimal(line.total) * base_qty / line.base_qty_milli)
+            prepared.append((line, qty_milli, base_qty, amount))
             total += amount
         if total <= 0:
             raise InvalidDocument("قيمة المرتجع صفر")
+        _assert_no_open_count([line.product for line, *_ in prepared])
         if data.reduce_debt + data.cash_refund + data.customer_credit != total:
             raise InvalidDocument("أجزاء التسوية لا تساوي قيمة المرتجع", total=total)
 

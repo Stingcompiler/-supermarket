@@ -71,12 +71,15 @@ def _return_info(sale: Sale) -> dict:
     """للعرض: الكمية القابلة للرد لكل بند، وغير المسدَّد، والمدفوع القابل للرد."""
     lines = []
     for ln in sale.lines.select_related("product", "product_unit__unit"):
-        returned = (
+        # المتبقي بالوحدة الأساسية (يمكن رد عبوة من كرتونة)، ويُعرض بوحدة البيع أيضاً
+        returned_base = (
             SalesReturnLine.objects.filter(
                 sale_line=ln, sales_return__status=DocumentStatus.POSTED
-            ).aggregate(s=Sum("qty_milli"))["s"]
+            ).aggregate(s=Sum("base_qty_milli"))["s"]
             or 0
         )
+        factor = ln.unit_factor_milli or 1000
+        returnable_base = ln.base_qty_milli - returned_base
         lines.append(
             {
                 "id": str(ln.id),
@@ -85,9 +88,13 @@ def _return_info(sale: Sale) -> dict:
                 "unit": ln.product_unit.unit.name_ar
                 if ln.product_unit_id
                 else ln.product.base_unit.name_ar,
+                "base_unit": ln.product.base_unit.name_ar,
+                "unit_factor_milli": factor,
                 "qty_milli": ln.qty_milli,
-                "returned_milli": returned,
-                "returnable_milli": ln.qty_milli - returned,
+                "base_qty_milli": ln.base_qty_milli,
+                "returned_milli": returned_base * 1000 // factor,
+                "returnable_milli": returnable_base * 1000 // factor,
+                "returnable_base_milli": returnable_base,
                 "unit_price": ln.unit_price,
                 "total": ln.total,
             }
@@ -155,7 +162,9 @@ class SalesReturnCreateView(APIView):
         d = request.data
         lines = [
             posting.ReturnLineInput(
-                sale_line_id=str(x.get("sale_line_id")), qty_milli=x.get("qty_milli")
+                sale_line_id=str(x.get("sale_line_id")),
+                qty_milli=x.get("qty_milli"),
+                base_qty_milli=x.get("base_qty_milli"),
             )
             for x in d.get("lines") or []
         ]

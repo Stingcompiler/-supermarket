@@ -1148,5 +1148,7 @@
   "audit.field.as_of": "التاريخ",
   "audit.field.due_date": "الاستحقاق",
   "audit.yes": "نعم",
-  "audit.no": "لا"
+  "audit.no": "لا",
+  "reader.olderWarning": "هذه النسخة أقدم من نسخة سبق فتحها على هذا الجهاز؛ قد تنقصها عمليات أحدث.",
+  "reader.openAnyway": "فتح رغم ذلك"
 }

@@ -116,6 +116,7 @@ def apply(dest_dir: Path | str, policy: Policy | None = None, now=None) -> dict:
         "deleted": 0,
         "failed": 0,
         "skipped": "",
+        "protected": "",
     }
     if not delete_ids:
         return summary
@@ -126,6 +127,18 @@ def apply(dest_dir: Path | str, policy: Policy | None = None, now=None) -> dict:
         summary["skipped"] = "no_verified_keep"
         log.warning("retention skipped for %s: no verified intact backup among kept", dest)
         return summary
+
+    # أحدث نسخة سليمة على الإطلاق لا تُحذف ولو أخرجتها الخطة (حين تكون الأحدث منها تالفة)
+    for art in present:  # الأحدث أولاً
+        if verify_archive(Path(art.path), art.sha256):
+            ident = str(art.id)
+            if ident in delete_ids:
+                delete_ids.remove(ident)
+                keep_ids.append(ident)
+                summary["kept"] += 1
+                summary["protected"] = ident
+                log.warning("retention kept newest intact backup %s outside the plan", art.path)
+            break
 
     for ident in delete_ids:
         art = by_id[ident]

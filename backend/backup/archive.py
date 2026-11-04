@@ -102,11 +102,16 @@ def _verify_written(target: Path, expected_sha: str) -> None:
 
 def _finalize(tmp: Path, final: Path) -> None:
     os.replace(tmp, final)
-    dir_fd = os.open(str(final.parent), os.O_RDONLY)
+    # مزامنة المجلد تحسين لا شرط: الملف نفسه مُزامَن في _write_archive. على Windows لا يُفتح
+    # المجلد أصلاً (PermissionError) ولا يجوز أن يُفشل ذلك نسخة كُتبت واكتملت.
+    try:
+        dir_fd = os.open(str(final.parent), os.O_RDONLY)
+    except OSError:
+        return
     try:
         os.fsync(dir_fd)
     except OSError:
-        pass  # بعض الأنظمة (Windows) لا تدعم fsync على مجلد
+        pass  # بعض الأنظمة لا تدعم fsync على مجلد
     finally:
         os.close(dir_fd)
 

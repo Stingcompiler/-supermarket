@@ -3,6 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { Alert } from "../components/Alert";
 import { Button } from "../components/Button";
 import { Field, InlineError, PosterBackground } from "../components/ui";
+import { dateTime } from "../format";
 import { HttpError, post } from "../http";
 import { t } from "../i18n";
 import { useSession } from "../session";
@@ -15,15 +16,16 @@ export function ReaderOpenScreen() {
   const [picked, setPicked] = useState<{ path: string; s: BackupSummary } | null>(null);
   const [phrase, setPhrase] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const [older, setOlder] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const open = async () => {
+  const open = async (confirmOlder = false) => {
     if (!picked) return;
     setBusy(true);
     setError(null);
     try {
       const r = await post<{ user: User | null }>(
         "/api/reader/open/",
-        { path: picked.path, phrase },
+        { path: picked.path, phrase, confirm_older: confirmOlder },
         undefined,
         120000,
       );
@@ -32,6 +34,11 @@ export function ReaderOpenScreen() {
       await refresh();
       navigate("/dashboard");
     } catch (err) {
+      if (err instanceof HttpError && err.code === "older_backup") {
+        const newer = err.body.newer as { created_at?: string } | undefined;
+        setOlder(newer?.created_at ?? "");
+        return;
+      }
       setError(
         err instanceof HttpError
           ? err.code === "wrong_key"
@@ -63,17 +70,28 @@ export function ReaderOpenScreen() {
               onChange={(e) => setPhrase(e.target.value)}
             />
             <InlineError message={error} />
+            {older !== null && (
+              <Alert tone="warning" title={t("reader.olderWarning")}>
+                {older && <span className="ltr">{dateTime(older)}</span>}
+              </Alert>
+            )}
             <div className="row-end">
               <Button onClick={() => setPicked(null)} disabled={busy}>
                 {t("common.back")}
               </Button>
-              <Button
-                variant="primary"
-                onClick={open}
-                disabled={busy || !picked.s.compatible || !phrase.trim()}
-              >
-                {busy ? t("reader.opening") : t("reader.open")}
-              </Button>
+              {older !== null ? (
+                <Button variant="danger" onClick={() => void open(true)} disabled={busy}>
+                  {busy ? t("reader.opening") : t("reader.openAnyway")}
+                </Button>
+              ) : (
+                <Button
+                  variant="primary"
+                  onClick={() => void open()}
+                  disabled={busy || !picked.s.compatible || !phrase.trim()}
+                >
+                  {busy ? t("reader.opening") : t("reader.open")}
+                </Button>
+              )}
             </div>
           </div>
         )}

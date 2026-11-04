@@ -261,9 +261,11 @@ def restore_live(archive: Path, key: bytes, performed_by=None):
     moved: dict[str, Path | None] = {}
     try:
         aside.mkdir(parents=True, exist_ok=True)
+        # القاعدة السابقة تُنحّى مع ملفي WAL وSHM لا يُحذفان: قد يحويان التزامات لم تُنقل بعد
+        # (اتصال في خيط آخر)، ويعودون معاً عند الرجوع. الجديدة لا تجد سجلاً قديماً يُطبَّق عليها.
         moved["db"] = _move_aside(live_db, aside, "store.db")
-        for leftover in wal_shm:
-            leftover.unlink(missing_ok=True)  # لا يُطبَّق سجل WAL قديم على القاعدة الجديدة
+        moved["wal"] = _move_aside(wal_shm[0], aside, "store.db-wal")
+        moved["shm"] = _move_aside(wal_shm[1], aside, "store.db-shm")
         moved["settings"] = _move_aside(data_dir / "settings.json", aside, "settings.json")
         moved["media"] = _move_aside(media_target, aside, "media")
         os.replace(ex.db_path, live_db)
@@ -285,6 +287,9 @@ def restore_live(archive: Path, key: bytes, performed_by=None):
         if moved.get("db"):
             live_db.unlink(missing_ok=True)
             shutil.move(str(moved["db"]), str(live_db))
+            for name, dst in (("wal", wal_shm[0]), ("shm", wal_shm[1])):
+                if moved.get(name):
+                    shutil.move(str(moved[name]), str(dst))
         elif safety.exists():
             shutil.copyfile(safety, live_db)
         shutil.rmtree(staging, ignore_errors=True)

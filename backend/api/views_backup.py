@@ -326,6 +326,17 @@ class ReaderOpenView(APIView):
             return Response(
                 {"error": "incompatible", "detail": "النسخة من إصدار أحدث من التطبيق"}, status=422
             )
+        newer = reader.newer_imports(m)
+        if newer and not request.data.get("confirm_older"):
+            # أمر العمل 7.4: استيراد أقدم من الموجود يحذّر ويطلب تأكيداً
+            return Response(
+                {
+                    "error": "older_backup",
+                    "detail": "النسخة أقدم من نسخة سبق فتحها على هذا الجهاز",
+                    "newer": newer[0],
+                },
+                status=409,
+            )
         key = restore.key_from_phrase(m, str(request.data.get("phrase", "")))
         root, imported = reader.import_for_reader(path, key)
         info = {

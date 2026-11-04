@@ -4,18 +4,24 @@
 - القاعدة: نسبة (`value` بالألف: 100 = +10%، −50 = −5%) أو مبلغ ثابت بالجنيه للوحدة الأساسية
   (لوحدات البيع يُضرب في معاملها).
 - التقريب الاختياري لأقرب 10/50/100 جنيه (ROUND_HALF_UP). السعر الناتج لا يقل عن 1.
-- التنفيذ ينشئ `BulkRepriceJob` و`PriceHistory` لكل تغيير؛ العكس يعيد كل سعر إلى ما قبل
-  العملية من سجلها ويكتب `PriceHistory(bulk_reversal)`، ويرفض إن سبق عكسها.
+- التنفيذ كتابة تجارية بمفتاح تكرار (`run_idempotent`): نفس المفتاح لا يضاعف الزيادة. ينشئ
+  `BulkRepriceJob` و`PriceHistory` لكل تغيير.
+- العكس يعيد كل سعر إلى ما قبل العملية من سجلها ويكتب `PriceHistory(bulk_reversal)`، ويرفض إن
+  سبق عكسها. عملية جمعية لاحقة سارية على نفس الأسعار تمنع العكس حتى تُعكس هي أولاً (ترتيب
+  معاكس للتنفيذ)؛ التعديل الفردي اللاحق يُستبدل ويُسجَّل.
 كل شيء داخل معاملة واحدة.
 """
 
 from __future__ import annotations
 
+import uuid
 from dataclasses import dataclass
 from decimal import ROUND_HALF_UP, Decimal
 
 from django.db import transaction
 from django.utils import timezone
+
+from backend.services._tx import run_idempotent
 
 from .models import BulkRepriceJob, PriceHistory, PriceSource, Product, ProductUnit
 
@@ -25,6 +31,15 @@ ROUNDINGS = (0, 10, 50, 100)
 
 class RepriceError(ValueError):
     pass
+
+
+class PricesChangedSince(RepriceError):
+    """عملية جمعية لاحقة سارية غيّرت أسعاراً من هذه؛ `changed`: [{product, unit, job_id, …}]."""
+
+    def __init__(self, changed: list[dict]):
+        names = "، ".join(dict.fromkeys(c["product"] for c in changed))
+        super().__init__(f"عملية لاحقة غيّرت أسعاراً من هذه؛ اعكس اللاحقة أولاً: {names}")
+        self.changed = changed
 
 
 @dataclass(frozen=True)
@@ -93,10 +108,20 @@ def preview(scope: dict, mode: str, value: int, rounding: int = 0) -> list[Chang
     return changes
 
 
-def apply(
-    actor, scope: dict, mode: str, value: int, rounding: int = 0, note: str = ""
-) -> BulkRepriceJob:
-    with transaction.atomic():
+def apply_with_key(
+    actor,
+    scope: dict,
+    mode: str,
+    value: int,
+    rounding: int = 0,
+    note: str = "",
+    idempotency_key: str | None = None,
+) -> tuple[BulkRepriceJob, bool]:
+    """ينفّذ إعادة التسعير مرة واحدة لكل مفتاح. يعيد (العملية، هل أُعيدت من السجل)."""
+    _validate(mode, value, rounding)
+    payload = {"scope": scope, "mode": mode, "value": value, "rounding": rounding, "note": note}
+
+    def do():
         changes = preview(scope, mode, value, rounding)
         if not changes:
             raise RepriceError("لا تغيير في الأسعار بهذه القاعدة")
@@ -124,25 +149,82 @@ def apply(
                 Product.objects.filter(pk=c.product_id).update(sale_price=c.new_price)
             else:
                 ProductUnit.objects.filter(pk=c.unit_id).update(sale_price=c.new_price)
-        return job
+        return job.id, {"changes": len(changes)}
+
+    res = run_idempotent(idempotency_key or uuid.uuid4().hex, "reprice.apply", payload, do)
+    return BulkRepriceJob.objects.get(pk=res.document_id), res.replayed
 
 
-def reverse(actor, job: BulkRepriceJob, reason: str = "") -> int:
-    """يعيد كل سعر غيّرته العملية إلى قيمته قبلها. يعيد عدد الأسعار المستعادة."""
+def apply(
+    actor,
+    scope: dict,
+    mode: str,
+    value: int,
+    rounding: int = 0,
+    note: str = "",
+    idempotency_key: str | None = None,
+) -> BulkRepriceJob:
+    return apply_with_key(actor, scope, mode, value, rounding, note, idempotency_key)[0]
+
+
+def _later_bulk_jobs(h: PriceHistory, job_id) -> list[dict]:
+    """عمليات جمعية لاحقة ما زالت سارية غيّرت السعر نفسه بعد هذا السجل."""
+    later = (
+        PriceHistory.objects.filter(
+            product_id=h.product_id,
+            product_unit_id=h.product_unit_id,
+            source=PriceSource.BULK,
+            changed_at__gt=h.changed_at,
+        )
+        .exclude(bulk_job_id=job_id)
+        .values_list("bulk_job_id", flat=True)
+    )
+    applied = BulkRepriceJob.objects.filter(pk__in=set(later), status="applied").order_by(
+        "-created_at"
+    )
+    return [
+        {
+            "product": h.product.name_ar,
+            "unit": h.product_unit.unit.name_ar if h.product_unit_id else "",
+            "job_id": str(j.id),
+            "job_note": j.note,
+            "job_created_at": j.created_at.isoformat(),
+        }
+        for j in applied
+    ]
+
+
+def reverse_report(actor, job: BulkRepriceJob, reason: str = "") -> dict:
+    """يعيد كل سعر غيّرته العملية إلى قيمته قبلها. يعيد {"restored", "changed"}.
+
+    سعر غيّرته بعدها عملية جمعية أخرى ما زالت سارية لا يُكتب فوقه: يُرفض العكس كله
+    (`PricesChangedSince` بقائمة العمليات اللاحقة) حتى تُعكس اللاحقة أولاً، فيبقى السجل متسقاً
+    (عكس اللاحقة بعد عكس السابقة كان يعيد تطبيق السابقة). التعديل الفردي بعد العملية يُستبدل
+    ويُسجَّل ما كان قائماً في سجل العكس.
+    """
     with transaction.atomic():
         job.refresh_from_db()
         if job.status != "applied":
             raise RepriceError("هذه العملية معكوسة بالفعل")
+        history = list(
+            PriceHistory.objects.filter(bulk_job_id=job.id, source=PriceSource.BULK).select_related(
+                "product", "product_unit__unit"
+            )
+        )
+        changed = [c for h in history for c in _later_bulk_jobs(h, job.id)]
+        if changed:
+            raise PricesChangedSince(changed)
         restored = 0
-        history = PriceHistory.objects.filter(bulk_job_id=job.id, source=PriceSource.BULK)
         for h in history:
             if h.product_unit_id is None:
                 current = Product.objects.values_list("sale_price", flat=True).get(pk=h.product_id)
-                Product.objects.filter(pk=h.product_id).update(sale_price=h.old_price)
             else:
                 current = ProductUnit.objects.values_list("sale_price", flat=True).get(
                     pk=h.product_unit_id
                 )
+            if h.product_unit_id is None:
+                Product.objects.filter(pk=h.product_id).update(sale_price=h.old_price)
+            else:
                 ProductUnit.objects.filter(pk=h.product_unit_id).update(sale_price=h.old_price)
             PriceHistory.objects.create(
                 product_id=h.product_id,
@@ -159,4 +241,9 @@ def reverse(actor, job: BulkRepriceJob, reason: str = "") -> int:
         job.reversed_by = actor
         job.reversed_at = timezone.now()
         job.save(update_fields=["status", "reversed_by", "reversed_at"])
-        return restored
+        return {"restored": restored, "changed": changed}
+
+
+def reverse(actor, job: BulkRepriceJob, reason: str = "") -> int:
+    """يعيد عدد الأسعار المستعادة (انظر `reverse_report`)."""
+    return reverse_report(actor, job, reason)["restored"]

@@ -2,6 +2,8 @@
 وإعدادات المتجر المالية. لا منطق مالي هنا: كل كتابة تجارية في services/posting.py أو reprice.py.
 """
 
+import uuid
+
 from django.db import transaction
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -20,7 +22,7 @@ from backend.services import posting
 
 from . import permissions as P
 from .audit import record
-from .common import idempotency_key
+from .common import IDEMPOTENCY_HEADER, idempotency_key
 from .views_drafts import adjustment_json, count_json, purchase_json, supplier_json
 
 
@@ -290,21 +292,30 @@ class RepriceJobsView(APIView):
 
     def post(self, request):
         mode, value, rounding = _rule(request.data)
+        # كتابة تجارية: مع الترويسة لا يضاعف التكرار الزيادة؛ دونها (استدعاءات قائمة) مفتاح لمرة
+        key = request.META.get(IDEMPOTENCY_HEADER, "").strip()[:128] or uuid.uuid4().hex
         try:
-            job = reprice.apply(
-                request.user,
-                _scope(request.data),
-                mode,
-                value,
-                rounding,
-                note=str(request.data.get("note", "")),
-            )
+            with transaction.atomic():
+                job, replayed = reprice.apply_with_key(
+                    request.user,
+                    _scope(request.data),
+                    mode,
+                    value,
+                    rounding,
+                    note=str(request.data.get("note", "")),
+                    idempotency_key=key,
+                )
+                if not replayed:
+                    record(
+                        request.user,
+                        "catalog.reprice.apply",
+                        "bulk_reprice",
+                        job.id,
+                        {"changes": job.changes},
+                    )
         except reprice.RepriceError as exc:
             return Response({"error": "invalid", "detail": str(exc)}, status=422)
-        record(
-            request.user, "catalog.reprice.apply", "bulk_reprice", job.id, {"changes": job.changes}
-        )
-        return Response(job_json(job), status=201)
+        return Response({**job_json(job), "replayed": replayed}, status=200 if replayed else 201)
 
 
 class RepriceReverseView(APIView):
@@ -312,17 +323,25 @@ class RepriceReverseView(APIView):
 
     def post(self, request, pk):
         job = BulkRepriceJob.objects.get(pk=pk)
+        reason = str(request.data.get("reason", ""))
         try:
-            restored = reprice.reverse(
-                request.user, job, reason=str(request.data.get("reason", ""))
+            with transaction.atomic():
+                report = reprice.reverse_report(request.user, job, reason)
+                record(
+                    request.user,
+                    "catalog.reprice.reverse",
+                    "bulk_reprice",
+                    job.id,
+                    {"restored": report["restored"], "reason": reason},
+                )
+        except reprice.PricesChangedSince as exc:
+            return Response(
+                {"error": "changed_since", "detail": str(exc), "changed": exc.changed}, status=409
             )
         except reprice.RepriceError as exc:
             return Response({"error": "invalid", "detail": str(exc)}, status=409)
-        record(
-            request.user, "catalog.reprice.reverse", "bulk_reprice", job.id, {"restored": restored}
-        )
         job.refresh_from_db()
-        return Response({**job_json(job), "restored": restored})
+        return Response({**job_json(job), "restored": report["restored"]})
 
 
 # ---------- إعدادات المتجر المالية ----------

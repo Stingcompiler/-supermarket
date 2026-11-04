@@ -12,6 +12,20 @@ COMPRESSION = "zstd"
 # حدود معاملات Argon2id المقبولة من manifest (غير مصادَق عليه قبل فك الحمولة): تمنع ملفاً
 # خبيثاً من تعليق الجهاز أو استنزاف ذاكرته عند الاستعادة. معاملاتنا 3 / 64 م.ب / 1.
 KDF_LIMITS = {"time_cost": (1, 10), "memory_kib": (8 * 1024, 512 * 1024), "parallelism": (1, 8)}
+NONCE_BYTES = 12  # AES-GCM كما يكتبه crypto.encrypt
+SALT_RANGE = (8, 64)  # ملح Argon2id بالبايت؛ نكتب 16
+TEXT_FIELDS = (
+    "backup_id",
+    "store_id",
+    "store_name",
+    "created_at",
+    "app_version",
+    "run_id",
+    "nonce",
+    "payload_sha256",
+    "cipher",
+    "compression",
+)
 
 
 def _int(value, low: int | None = None, high: int | None = None) -> int:
@@ -63,13 +77,20 @@ class Manifest:
         if missing:
             raise CorruptArchiveError(f"manifest ناقص: {sorted(missing)}")
         try:
+            for name in TEXT_FIELDS:
+                if not isinstance(data[name], str):
+                    raise ValueError(name)
             uuid.UUID(data["backup_id"])
             uuid.UUID(data["store_id"])
-            bytes.fromhex(data["nonce"])
+            if len(bytes.fromhex(data["nonce"])) != NONCE_BYTES:
+                raise ValueError("nonce")
             kdf = data["kdf"]
             if not isinstance(kdf, dict) or kdf.get("name") != "argon2id":
                 raise ValueError("kdf")
-            bytes.fromhex(kdf["salt"])
+            if not isinstance(kdf.get("salt"), str) or not (
+                SALT_RANGE[0] <= len(bytes.fromhex(kdf["salt"])) <= SALT_RANGE[1]
+            ):
+                raise ValueError("salt")
             for name, (low, high) in KDF_LIMITS.items():
                 _int(kdf.get(name), low, high)
             for name in ("schema_version", "last_sequence", "payload_size"):
@@ -83,7 +104,7 @@ class Manifest:
                 if not isinstance(f.get("sha256"), str):
                     raise ValueError("file sha256")
                 _int(f.get("size"), 0)
-        except (ValueError, KeyError, TypeError) as exc:
+        except (ValueError, KeyError, TypeError, AttributeError) as exc:
             raise CorruptArchiveError("manifest بقيم غير صالحة") from exc
         if data["cipher"] != CIPHER or data["compression"] != COMPRESSION:
             raise CorruptArchiveError("خوارزمية غير مدعومة")

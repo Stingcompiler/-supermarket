@@ -837,6 +837,9 @@ def reverse_sale(actor: User, sale_id, reason: str, idempotency_key: str, shift_
             for p in payments
         ):
             raise InvalidDocument("فاتورة بتحويل مؤكد تُصحَّح بمرتجع (المرحلة 4) لا بعكس كامل")
+        if SalesReturn.objects.filter(sale=sale, status=DocumentStatus.POSTED).exists():
+            # العكس الكامل يعيد كل البنود والنقد؛ بعد مرتجع جزئي يضاعفهما (3-N6)
+            raise InvalidDocument("فاتورة عليها مرتجع تُصحَّح بمرتجع آخر لا بعكس كامل")
         cash_paid = sum(p.amount for p in payments if p.method == PaymentMethod.CASH)
         shift = None
         if cash_paid:
@@ -1133,6 +1136,10 @@ def post_purchase_return(actor: User, return_id, idempotency_key: str, now=None)
         if not lines:
             raise InvalidDocument("المرتجع بلا بنود")
         _assert_no_open_count([rl.purchase_line.product for rl in lines])
+        # بند الشراء نفسه قد يتكرر في المرتجع: مجموع كمياته هو ما يُقارن بالمتبقي (3-N2)
+        wanted: dict = {}
+        for rl in lines:
+            wanted[rl.purchase_line_id] = wanted.get(rl.purchase_line_id, 0) + rl.qty_milli
         total = 0
         for rl in lines:
             pl = rl.purchase_line
@@ -1142,7 +1149,7 @@ def post_purchase_return(actor: User, return_id, idempotency_key: str, now=None)
                 ).aggregate(s=Sum("qty_milli"))["s"]
                 or 0
             )
-            if rl.qty_milli <= 0 or rl.qty_milli + already > pl.qty_milli:
+            if rl.qty_milli <= 0 or wanted[pl.id] + already > pl.qty_milli:
                 raise InvalidDocument(
                     f"{pl.product.name_ar}: كمية المرتجع تتجاوز المتبقي القابل للرد",
                     available=pl.qty_milli - already,
@@ -1711,6 +1718,8 @@ def post_sales_return(actor: User, data: ReturnInput, idempotency_key: str, now=
         shift = _open_shift(data.shift_id) if data.shift_id else None
         total = 0
         prepared = []
+        # البند نفسه قد يتكرر في الطلب: تُجمع كمياته أولاً ثم يُقارن المجموع بالمتبقي (3-N2)
+        merged: dict = {}
         for item in data.lines:
             line = SaleLine.objects.select_related("product").get(pk=item.sale_line_id, sale=sale)
             # الكمية بوحدة البيع أو بالوحدة الأساسية؛ الحساب والمتبقي بالوحدة الأساسية دائماً
@@ -1720,17 +1729,16 @@ def post_sales_return(actor: User, data: ReturnInput, idempotency_key: str, now=
             if item.base_qty_milli is not None:
                 check_milli(item.base_qty_milli)
                 base_qty = item.base_qty_milli
-                qty_milli = base_qty * MILLI // line.unit_factor_milli  # للعرض بوحدة البيع
             else:
                 check_milli(item.qty_milli)
-                qty_milli = item.qty_milli
-                base_qty = qty_milli * line.unit_factor_milli // MILLI
-            returned_base = (
-                SalesReturnLine.objects.filter(
-                    sale_line=line, sales_return__status=DocumentStatus.POSTED
-                ).aggregate(s=Sum("base_qty_milli"))["s"]
-                or 0
-            )
+                base_qty = item.qty_milli * line.unit_factor_milli // MILLI
+            entry = merged.setdefault(line.id, [line, 0])
+            entry[1] += base_qty
+        for line, base_qty in merged.values():
+            agg = SalesReturnLine.objects.filter(
+                sale_line=line, sales_return__status=DocumentStatus.POSTED
+            ).aggregate(q=Sum("base_qty_milli"), a=Sum("amount"))
+            returned_base, refunded = agg["q"] or 0, agg["a"] or 0
             left = line.base_qty_milli - returned_base
             if base_qty <= 0 or base_qty > left:
                 raise InvalidDocument(
@@ -1738,8 +1746,15 @@ def post_sales_return(actor: User, data: ReturnInput, idempotency_key: str, now=
                 )
             if not line.product.is_weighed and base_qty % MILLI:
                 raise InvalidDocument(f"{line.product.name_ar}: كمية صحيحة فقط")
-            # قيمة المرتجع بنسبة الكمية من صافي البند (السعر التاريخي بعد خصمه)، تقريب نصف لأعلى
-            amount = round_to_pound(Decimal(line.total) * base_qty / line.base_qty_milli)
+            # القيمة تراكمية (3-N3): قيمة كل ما رُدّ من البند حتى الآن بالتقريب ناقص ما سبق رده،
+            # فمجموع المرتجعات المتتالية يساوي صافي البند بالضبط ولا يزيد عنه ولا يترك بقية
+            amount = (
+                round_to_pound(
+                    Decimal(line.total) * (returned_base + base_qty) / line.base_qty_milli
+                )
+                - refunded
+            )
+            qty_milli = base_qty * MILLI // line.unit_factor_milli  # للعرض بوحدة البيع
             prepared.append((line, qty_milli, base_qty, amount))
             total += amount
         if total <= 0:

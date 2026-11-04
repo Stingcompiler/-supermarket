@@ -19,6 +19,8 @@ from pathlib import Path
 
 from django.utils import timezone
 
+from .errors import CorruptArchiveError
+from .manifest import Manifest
 from .models import BackupArtifact
 
 log = logging.getLogger(__name__)
@@ -80,17 +82,25 @@ def plan(items: list[tuple[str, datetime]], policy: Policy) -> tuple[list[str], 
 
 
 def verify_archive(path: Path, expected_sha256: str) -> bool:
-    """سلامة ملف نسخة على القرص: بنية الأرشيف وبصمة الحمولة كما سُجلت عند الإنشاء."""
+    """سلامة ملف نسخة على القرص: بنية الأرشيف، وmanifest صالح يطابق المسجَّل، وبصمة الحمولة.
+
+    manifest تالف (nonce أو ملح مثلاً) يجعل النسخة غير قابلة للفك ولو سلمت الحمولة، فلا تُعدّ سليمة.
+    """
     try:
         with zipfile.ZipFile(path) as zf:
             if sorted(zf.namelist()) != ["manifest.json", "payload.bin"]:
+                return False
+            manifest = Manifest.from_json(zf.read("manifest.json"))
+            if manifest.payload_sha256 != expected_sha256:
+                return False
+            if zf.getinfo("payload.bin").file_size != manifest.payload_size:
                 return False
             h = hashlib.sha256()
             with zf.open("payload.bin") as fh:
                 for chunk in iter(lambda: fh.read(1024 * 1024), b""):
                     h.update(chunk)
         return h.hexdigest() == expected_sha256
-    except (OSError, zipfile.BadZipFile, KeyError):
+    except (OSError, zipfile.BadZipFile, KeyError, CorruptArchiveError):
         return False
 
 

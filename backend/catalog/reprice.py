@@ -19,9 +19,10 @@ from dataclasses import dataclass
 from decimal import ROUND_HALF_UP, Decimal
 
 from django.db import transaction
+from django.db.models import Q
 from django.utils import timezone
 
-from backend.services._tx import run_idempotent
+from backend.services._tx import next_sequence, run_idempotent
 
 from .models import BulkRepriceJob, PriceHistory, PriceSource, Product, ProductUnit
 
@@ -134,6 +135,7 @@ def apply_with_key(
             note=note[:200],
             created_by=actor,
         )
+        seq = next_sequence()  # تسلسل واحد للعملية كلها؛ الترتيب بين العمليات لا بالساعة
         for c in changes:
             PriceHistory.objects.create(
                 product_id=c.product_id,
@@ -144,6 +146,7 @@ def apply_with_key(
                 reason=note[:200],
                 bulk_job_id=job.id,
                 changed_by=actor,
+                sequence=seq,
             )
             if c.unit_id is None:
                 Product.objects.filter(pk=c.product_id).update(sale_price=c.new_price)
@@ -168,17 +171,20 @@ def apply(
 
 
 def _later_bulk_jobs(h: PriceHistory, job_id) -> list[dict]:
-    """عمليات جمعية لاحقة ما زالت سارية غيّرت السعر نفسه بعد هذا السجل."""
-    later = (
-        PriceHistory.objects.filter(
-            product_id=h.product_id,
-            product_unit_id=h.product_unit_id,
-            source=PriceSource.BULK,
-            changed_at__gt=h.changed_at,
+    """عمليات جمعية لاحقة ما زالت سارية غيّرت السعر نفسه بعد هذا السجل.
+
+    «لاحقة» بالتسلسل العام؛ سجلات قديمة بلا تسلسل تُرتَّب بوقتها (قبل 0004 فقط).
+    """
+    qs = PriceHistory.objects.filter(
+        product_id=h.product_id, product_unit_id=h.product_unit_id, source=PriceSource.BULK
+    ).exclude(bulk_job_id=job_id)
+    if h.sequence is not None:
+        qs = qs.filter(
+            Q(sequence__gt=h.sequence) | Q(sequence__isnull=True, changed_at__gt=h.changed_at)
         )
-        .exclude(bulk_job_id=job_id)
-        .values_list("bulk_job_id", flat=True)
-    )
+    else:
+        qs = qs.filter(changed_at__gt=h.changed_at)
+    later = qs.values_list("bulk_job_id", flat=True)
     applied = BulkRepriceJob.objects.filter(pk__in=set(later), status="applied").order_by(
         "-created_at"
     )
@@ -215,6 +221,7 @@ def reverse_report(actor, job: BulkRepriceJob, reason: str = "") -> dict:
         if changed:
             raise PricesChangedSince(changed)
         restored = 0
+        seq = next_sequence()
         for h in history:
             if h.product_unit_id is None:
                 current = Product.objects.values_list("sale_price", flat=True).get(pk=h.product_id)
@@ -235,6 +242,7 @@ def reverse_report(actor, job: BulkRepriceJob, reason: str = "") -> dict:
                 reason=reason[:200],
                 bulk_job_id=job.id,
                 changed_by=actor,
+                sequence=seq,
             )
             restored += 1
         job.status = "reversed"

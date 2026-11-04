@@ -258,7 +258,8 @@ def restore_live(archive: Path, key: bytes, performed_by=None):
         raise BackupError(f"تعذّر أخذ نسخة أمان من الحالة الحالية؛ لم تُمس القاعدة: {exc}") from exc
 
     media_target = data_dir / "media"  # دون إنشاء تلقائي؛ paths.media_dir() ينشئ المجلد
-    moved: dict[str, Path | None] = {}
+    moved: dict[str, Path | None] = {}  # المفتاح موجود = نُحّي بنجاح (القيمة None = لم يكن موجوداً)
+    placed = False  # القاعدة الجديدة وُضعت في مكان الحية
     try:
         aside.mkdir(parents=True, exist_ok=True)
         # القاعدة السابقة تُنحّى مع ملفي WAL وSHM لا يُحذفان: قد يحويان التزامات لم تُنقل بعد
@@ -269,32 +270,50 @@ def restore_live(archive: Path, key: bytes, performed_by=None):
         moved["settings"] = _move_aside(data_dir / "settings.json", aside, "settings.json")
         moved["media"] = _move_aside(media_target, aside, "media")
         os.replace(ex.db_path, live_db)
+        placed = True
         if ex.settings_path:
             os.replace(ex.settings_path, data_dir / "settings.json")
         if ex.media_dir:
             shutil.move(str(ex.media_dir), str(media_target))
     except Exception as exc:
-        # رجوع كامل: القاعدة والإعدادات والوسائط السابقة
-        for leftover in wal_shm:
-            leftover.unlink(missing_ok=True)
+        # رجوع كامل، خطوة خطوة ولا تُسقط خطوةٌ فاشلة ما بعدها (5-N1): لا يُمس إلا ما تحرّك فعلاً.
+        # ما لم يُنحَّ (فشلت تنحيته أو لم نصل إليه) هو الأصل في مكانه، وWAL/SHM الحية معه.
+        problems: list[str] = []
+
+        def step(fn) -> None:
+            try:
+                fn()
+            except Exception as err:  # noqa: BLE001
+                problems.append(str(err))
+
+        if placed:  # الجديدة وُضعت: تُزال مع أي سجل WAL/SHM أنشأته
+            for leftover in wal_shm:
+                step(lambda p=leftover: p.unlink(missing_ok=True))
+            step(lambda: live_db.unlink(missing_ok=True))
         for name, src in (("media", media_target), ("settings", data_dir / "settings.json")):
+            if name not in moved:
+                continue
             if src.is_dir():
-                shutil.rmtree(src, ignore_errors=True)
+                step(lambda s=src: shutil.rmtree(s))
             elif src.exists():
-                src.unlink()
+                step(lambda s=src: s.unlink())
+            if moved[name]:
+                step(lambda n=name, s=src: shutil.move(str(moved[n]), str(s)))
+        for name, dst in (("db", live_db), ("wal", wal_shm[0]), ("shm", wal_shm[1])):
             if moved.get(name):
-                shutil.move(str(moved[name]), str(src))
-        if moved.get("db"):
-            live_db.unlink(missing_ok=True)
-            shutil.move(str(moved["db"]), str(live_db))
-            for name, dst in (("wal", wal_shm[0]), ("shm", wal_shm[1])):
-                if moved.get(name):
-                    shutil.move(str(moved[name]), str(dst))
-        elif safety.exists():
-            shutil.copyfile(safety, live_db)
+                step(lambda n=name, d=dst: shutil.move(str(moved[n]), str(d)))
+        if not live_db.exists() and safety.exists():
+            step(lambda: shutil.copyfile(safety, live_db))
         shutil.rmtree(staging, ignore_errors=True)
-        shutil.rmtree(aside, ignore_errors=True)
-        runtime.resume_writes()
+        if not problems:
+            shutil.rmtree(aside, ignore_errors=True)  # وإلا يُبقى: قد يحوي ما تعذّرت إعادته
+        if live_db.exists():
+            runtime.resume_writes()
+        if problems:
+            raise BackupError(
+                f"فشلت الاستعادة وأُعيدت الحالة السابقة: {exc}؛ "
+                f"تعذّر جزء من الرجوع وأُبقي المجلد الجانبي: {'; '.join(problems)}"
+            ) from exc
         raise BackupError(f"فشلت الاستعادة وأُعيدت الحالة السابقة: {exc}") from exc
     shutil.rmtree(staging, ignore_errors=True)
     shutil.rmtree(aside, ignore_errors=True)

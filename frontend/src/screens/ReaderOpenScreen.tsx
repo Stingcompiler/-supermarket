@@ -56,7 +56,13 @@ export function ReaderOpenScreen() {
         <h1 className="wizard-title">{t("backup.openReader")}</h1>
         <p>{t("backup.openReaderHint")}</p>
         {!picked ? (
-          <BackupFilePicker onInspected={(path, s) => setPicked({ path, s })} />
+          <BackupFilePicker
+            onInspected={(path, s) => {
+              setPicked({ path, s });
+              setOlder(null); // تحذير «أقدم» يخص الملف الذي أظهره وحده
+              setError(null);
+            }}
+          />
         ) : (
           <div className="stack">
             <BackupSummaryCard s={picked.s} />
@@ -76,11 +82,22 @@ export function ReaderOpenScreen() {
               </Alert>
             )}
             <div className="row-end">
-              <Button onClick={() => setPicked(null)} disabled={busy}>
+              <Button
+                onClick={() => {
+                  setPicked(null);
+                  setOlder(null);
+                  setError(null);
+                }}
+                disabled={busy}
+              >
                 {t("common.back")}
               </Button>
               {older !== null ? (
-                <Button variant="danger" onClick={() => void open(true)} disabled={busy}>
+                <Button
+                  variant="danger"
+                  onClick={() => void open(true)}
+                  disabled={busy || !picked.s.compatible || !phrase.trim()}
+                >
                   {busy ? t("reader.opening") : t("reader.openAnyway")}
                 </Button>
               ) : (

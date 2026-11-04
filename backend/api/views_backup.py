@@ -327,7 +327,8 @@ class ReaderOpenView(APIView):
                 {"error": "incompatible", "detail": "النسخة من إصدار أحدث من التطبيق"}, status=422
             )
         newer = reader.newer_imports(m)
-        if newer and not request.data.get("confirm_older"):
+        confirmed = str(request.data.get("confirm_older", "")).lower() in ("true", "1")
+        if newer and not confirmed:
             # أمر العمل 7.4: استيراد أقدم من الموجود يحذّر ويطلب تأكيداً
             return Response(
                 {

@@ -95,6 +95,8 @@ class PriceHistory(UUIDModel):
         settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+"
     )
     changed_at = models.DateTimeField(auto_now_add=True)
+    # التسلسل العام للعمليات الجمعية: ترتيبها لا يعتمد على ساعة الجهاز (القسم 11)
+    sequence = models.BigIntegerField(null=True, blank=True)
 
     class Meta:
         db_table = "catalog_price_history"

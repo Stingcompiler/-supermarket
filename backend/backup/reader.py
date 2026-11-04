@@ -89,8 +89,11 @@ def newer_imports(manifest: Manifest) -> list[dict]:
     found = []
     for marker in base.glob(f"*/{MARKER}"):
         data = _read_marker(marker.parent)
-        if not data or data.get("backup_id") == manifest.backup_id:
+        if not data:
             continue
+        other_id = data.get("backup_id")
+        if not isinstance(other_id, str) or other_id == manifest.backup_id:
+            continue  # علامة معطوبة أو النسخة نفسها
         if data.get("store_id") and data["store_id"] != manifest.store_id:
             continue
         try:
@@ -100,7 +103,7 @@ def newer_imports(manifest: Manifest) -> list[dict]:
         if theirs > mine:
             found.append(
                 {
-                    "backup_id": data["backup_id"],
+                    "backup_id": other_id,
                     "created_at": data.get("created_at", ""),
                     "last_sequence": theirs[0],
                 }

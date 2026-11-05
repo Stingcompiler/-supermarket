@@ -600,7 +600,7 @@
   "تعذّر استرداد قاعدة البيانات من استعادة مقطوعة؛ لا تستعمل التطبيق. الحالة السابقة في: {0}": "The database could not be recovered after an interrupted restore; do not use the app. The previous state is in: {0}",
   "تعذّر تحديث قاعدة البيانات وأُعيدت كما كانت قبل التحديث. نسخة الأمان: {0}": "The database could not be updated and was put back as it was before the update. Safety copy: {0}",
   "تعذّر تهيئة المجلد المرحلي للاستعادة: {0}": "Could not prepare the staging folder for the restore: {0}",
-  "تعذّر تهيئة مجلدات الاستعادة: {0}": "",
+  "تعذّر تهيئة مجلدات الاستعادة: {0}": "Could not prepare the restore folders: {0}",
   "تعذّر فك النسخة إلى المجلد المرحلي: {0}؛ لم تُمس القاعدة": "Could not extract the backup into the staging folder: {0}; the database was not touched",
   "تعذّرت إعادة تسمية {0} (ملف مفتوح أو قيد الاستعمال؟)؛ لا نسخ أثناء الاستعادة": "Could not rename {0} (file open or in use?); no copying during a restore",
   "تُجوهلت الصفوف بعد {0}": "Rows after {0} were ignored",

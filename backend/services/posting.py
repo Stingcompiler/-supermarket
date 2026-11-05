@@ -743,8 +743,9 @@ def post_receipt(
     check_amount(amount, name="amount")
     if amount == 0:
         raise InvalidDocument("مبلغ السند صفر")
-    if method not in ReceiptMethod.values:
-        raise InvalidDocument("وسيلة غير معروفة")
+    if method not in (ReceiptMethod.CASH, ReceiptMethod.BANK):
+        # الإعفاء والرصيد والإشعار الدائن لها أوامرها وصلاحياتها؛ ليست وسائل تحصيل (C3)
+        raise InvalidDocument("سند التحصيل نقداً أو تحويلاً فقط")
     if method == ReceiptMethod.BANK and not reference.strip():
         raise InvalidDocument("التحويل يحتاج مرجعاً")
     if manual_allocations:
@@ -781,7 +782,9 @@ def post_receipt(
         remaining = amount
         if manual_allocations:
             for entry_id, alloc_amount in manual_allocations:
-                entry = ReceivableEntry.objects.get(pk=entry_id, customer=customer)
+                entry = ReceivableEntry.objects.filter(pk=entry_id, customer=customer).first()
+                if entry is None:
+                    raise InvalidDocument("القيد المطلوب تخصيصه غير موجود لهذا العميل")
                 if _is_reversed(entry):
                     raise InvalidDocument("لا تخصيص على قيد معكوس")
                 allocation.allocate_to_entry(receipt, entry, alloc_amount, next_sequence)
@@ -928,6 +931,41 @@ def reverse_sale(actor: User, sale_id, reason: str, idempotency_key: str, shift_
                         )
                     orig.status = DocumentStatus.REVERSED
                     orig.save(update_fields=["status"])
+            # سند تطبيق الرصيد المقدم الذي أنشأته الفاتورة نفسها يُعكس معها فيعود الرصيد إلى
+            # أرصدته؛ وإلا بقي القيد مطفأً بسند حي وصار دين العميل سالباً (C2)
+            for orig in CustomerReceipt.objects.filter(
+                source_type="sale",
+                source_id=sale.id,
+                kind=ReceiptKind.CREDIT_APPLIED,
+                status=DocumentStatus.POSTED,
+                reversal_of__isnull=True,
+            ):
+                rev = _new_receipt(
+                    customer=sale.customer,
+                    kind=orig.kind,
+                    method=orig.method,
+                    amount=-orig.amount,
+                    actor=actor,
+                    now=now,
+                    source_type="sale",
+                    source_id=sale.id,
+                    reversal_of=orig,
+                    reason=reason,
+                )
+                for a in orig.allocations.all():
+                    a.entry.remaining += a.amount
+                    a.entry.save(update_fields=["remaining"])
+                    ReceiptAllocation.objects.create(
+                        receipt=rev, entry=a.entry, amount=-a.amount, sequence=next_sequence()
+                    )
+                for use in orig.credit_uses.select_related("credit"):
+                    use.credit.remaining += use.amount
+                    use.credit.save(update_fields=["remaining"])
+                    CustomerCreditUse.objects.create(
+                        credit=use.credit, receipt=rev, amount=-use.amount, sequence=next_sequence()
+                    )
+                orig.status = DocumentStatus.REVERSED
+                orig.save(update_fields=["status"])
             if entry.allocations.exclude(receipt__source_id=sale.id).exists():
                 raise InvalidDocument("الفاتورة سُدِّد جزء منها بسند تحصيل لاحق؛ اعكس السند أولاً")
             ReceivableEntry.objects.create(
@@ -1501,7 +1539,9 @@ def apply_customer_credit(
         remaining = used
         if manual_allocations:
             for entry_id, alloc_amount in manual_allocations:
-                entry = ReceivableEntry.objects.get(pk=entry_id, customer=customer)
+                entry = ReceivableEntry.objects.filter(pk=entry_id, customer=customer).first()
+                if entry is None:
+                    raise InvalidDocument("القيد المطلوب تخصيصه غير موجود لهذا العميل")
                 if _is_reversed(entry):
                     raise InvalidDocument("لا تخصيص على قيد معكوس")
                 allocation.allocate_to_entry(receipt, entry, alloc_amount, next_sequence)
@@ -1606,6 +1646,7 @@ def post_opening_balance(
         raise InvalidDocument("حدد عميلاً أو مورداً (واحداً فقط)")
     now = _now(now)
     payload = {
+        "note": note,  # ملاحظة مختلفة بنفس المفتاح = محتوى مختلف (L2)
         "customer_id": str(customer_id) if customer_id else None,
         "supplier_id": str(supplier_id) if supplier_id else None,
         "amount": amount,
@@ -1693,6 +1734,92 @@ class ReturnInput:
         }
 
 
+def _line_net_shares(sale: Sale, lines: list[SaleLine]) -> dict:
+    """صافي كل بند بعد توزيع خصم الفاتورة بنسبة قيمته (أكبر البواقي)؛ مجموع الحصص = إجمالي الفاتورة.
+
+    قيمة المرتجع من هذه الحصة لا من صافي البند وحده، وإلا رُدّ عن المخصوم أكثر مما دُفع (3-R1).
+    """
+    subtotal = sum(ln.total for ln in lines)
+    if not sale.discount or subtotal <= 0:
+        return {ln.id: ln.total for ln in lines}
+    target = subtotal - sale.discount
+    exact = {ln.id: Decimal(ln.total) * target / subtotal for ln in lines}
+    shares = {k: int(v) for k, v in exact.items()}
+    remainder = target - sum(shares.values())
+    by_remainder = sorted(
+        lines, key=lambda ln: (exact[ln.id] - shares[ln.id], -ln.line_no), reverse=True
+    )
+    for ln in by_remainder[:remainder]:
+        shares[ln.id] += 1
+    return shares
+
+
+def _prepare_return_lines(sale: Sale, items: list[ReturnLineInput]) -> list[tuple]:
+    """بنود المرتجع جاهزة للاعتماد أو للعرض: [(بند البيع، الكمية بوحدة البيع، بالأساسية، القيمة)].
+
+    - البند المكرر في الطلب يُدمج وتُجمع كمياته قبل مقارنتها بالمتبقي (3-N2).
+    - الكمية بوحدة البيع أو بالوحدة الأساسية (عبوة من كرتونة)؛ المتبقي والقيمة بالأساسية دائماً.
+    - القيمة تراكمية من حصة البند بعد خصم الفاتورة: قيمة كل ما رُدّ حتى الآن ناقص ما سبق رده،
+      فمجموع المرتجعات المتتالية يساوي الحصة بالضبط ولا يزيد ولا يترك بقية (3-N3، 3-R1).
+    """
+    merged: dict = {}
+    for item in items:
+        line = SaleLine.objects.select_related("product").get(pk=item.sale_line_id, sale=sale)
+        if (item.qty_milli is None) == (item.base_qty_milli is None):
+            raise InvalidDocument("حدد كمية المرتجع بوحدة البيع أو بالوحدة الأساسية")
+        if item.base_qty_milli is not None:
+            check_milli(item.base_qty_milli)
+            base_qty = item.base_qty_milli
+        else:
+            check_milli(item.qty_milli)
+            base_qty = item.qty_milli * line.unit_factor_milli // MILLI
+        entry = merged.setdefault(line.id, [line, 0])
+        entry[1] += base_qty
+    shares = _line_net_shares(sale, list(sale.lines.all()))
+    prepared = []
+    for line, base_qty in merged.values():
+        agg = SalesReturnLine.objects.filter(
+            sale_line=line, sales_return__status=DocumentStatus.POSTED
+        ).aggregate(q=Sum("base_qty_milli"), a=Sum("amount"))
+        returned_base, refunded = agg["q"] or 0, agg["a"] or 0
+        left = line.base_qty_milli - returned_base
+        if base_qty <= 0 or base_qty > left:
+            raise InvalidDocument(
+                f"{line.product.name_ar}: الكمية القابلة للرد {left / MILLI:g}", available=left
+            )
+        if not line.product.is_weighed and base_qty % MILLI:
+            raise InvalidDocument(f"{line.product.name_ar}: كمية صحيحة فقط")
+        amount = (
+            round_to_pound(
+                Decimal(shares[line.id]) * (returned_base + base_qty) / line.base_qty_milli
+            )
+            - refunded
+        )
+        qty_milli = base_qty * MILLI // line.unit_factor_milli  # للعرض بوحدة البيع
+        prepared.append((line, qty_milli, base_qty, amount))
+    return prepared
+
+
+def quote_sales_return(sale_id, items: list[ReturnLineInput]) -> dict:
+    """قيمة المرتجع المقترح كما سيحسبها الاعتماد تماماً، دون كتابة؛ الواجهة تعرضها ولا تحسبها."""
+    sale = Sale.objects.get(pk=sale_id)
+    if sale.status != DocumentStatus.POSTED or sale.reversal_of_id is not None:
+        raise InvalidDocument("المرتجع من فاتورة معتمدة غير معكوسة فقط")
+    prepared = _prepare_return_lines(sale, items)
+    return {
+        "total": sum(amount for *_, amount in prepared),
+        "lines": [
+            {
+                "sale_line_id": str(line.id),
+                "qty_milli": qty_milli,
+                "base_qty_milli": base_qty,
+                "amount": amount,
+            }
+            for line, qty_milli, base_qty, amount in prepared
+        ],
+    }
+
+
 def post_sales_return(actor: User, data: ReturnInput, idempotency_key: str, now=None) -> PostResult:
     """مرتجع بيع: المخزون يعود بتكلفة البند، والتسوية بثلاثة أجزاء مجموعها قيمة المرتجع.
 
@@ -1716,47 +1843,8 @@ def post_sales_return(actor: User, data: ReturnInput, idempotency_key: str, now=
         if sale.status != DocumentStatus.POSTED or sale.reversal_of_id is not None:
             raise InvalidDocument("المرتجع من فاتورة معتمدة غير معكوسة فقط")
         shift = _open_shift(data.shift_id) if data.shift_id else None
-        total = 0
-        prepared = []
-        # البند نفسه قد يتكرر في الطلب: تُجمع كمياته أولاً ثم يُقارن المجموع بالمتبقي (3-N2)
-        merged: dict = {}
-        for item in data.lines:
-            line = SaleLine.objects.select_related("product").get(pk=item.sale_line_id, sale=sale)
-            # الكمية بوحدة البيع أو بالوحدة الأساسية؛ الحساب والمتبقي بالوحدة الأساسية دائماً
-            # حتى يمكن رد عبوة واحدة من فاتورة بيعت بالكرتونة (أمر العمل، القسم 11)
-            if (item.qty_milli is None) == (item.base_qty_milli is None):
-                raise InvalidDocument("حدد كمية المرتجع بوحدة البيع أو بالوحدة الأساسية")
-            if item.base_qty_milli is not None:
-                check_milli(item.base_qty_milli)
-                base_qty = item.base_qty_milli
-            else:
-                check_milli(item.qty_milli)
-                base_qty = item.qty_milli * line.unit_factor_milli // MILLI
-            entry = merged.setdefault(line.id, [line, 0])
-            entry[1] += base_qty
-        for line, base_qty in merged.values():
-            agg = SalesReturnLine.objects.filter(
-                sale_line=line, sales_return__status=DocumentStatus.POSTED
-            ).aggregate(q=Sum("base_qty_milli"), a=Sum("amount"))
-            returned_base, refunded = agg["q"] or 0, agg["a"] or 0
-            left = line.base_qty_milli - returned_base
-            if base_qty <= 0 or base_qty > left:
-                raise InvalidDocument(
-                    f"{line.product.name_ar}: الكمية القابلة للرد {left / MILLI:g}", available=left
-                )
-            if not line.product.is_weighed and base_qty % MILLI:
-                raise InvalidDocument(f"{line.product.name_ar}: كمية صحيحة فقط")
-            # القيمة تراكمية (3-N3): قيمة كل ما رُدّ من البند حتى الآن بالتقريب ناقص ما سبق رده،
-            # فمجموع المرتجعات المتتالية يساوي صافي البند بالضبط ولا يزيد عنه ولا يترك بقية
-            amount = (
-                round_to_pound(
-                    Decimal(line.total) * (returned_base + base_qty) / line.base_qty_milli
-                )
-                - refunded
-            )
-            qty_milli = base_qty * MILLI // line.unit_factor_milli  # للعرض بوحدة البيع
-            prepared.append((line, qty_milli, base_qty, amount))
-            total += amount
+        prepared = _prepare_return_lines(sale, data.lines)
+        total = sum(amount for *_, amount in prepared)
         if total <= 0:
             raise InvalidDocument("قيمة المرتجع صفر")
         _assert_no_open_count([line.product for line, *_ in prepared])

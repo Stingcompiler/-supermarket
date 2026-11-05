@@ -179,11 +179,11 @@ def _later_bulk_jobs(h: PriceHistory, job_id) -> list[dict]:
         product_id=h.product_id, product_unit_id=h.product_unit_id, source=PriceSource.BULK
     ).exclude(bulk_job_id=job_id)
     if h.sequence is not None:
-        qs = qs.filter(
-            Q(sequence__gt=h.sequence) | Q(sequence__isnull=True, changed_at__gt=h.changed_at)
-        )
+        # كل سجل مسلسل لاحق لكل سجل بلا تسلسل؛ فلا يُعدّ القديم لاحقاً لهذا مهما كان وقته
+        qs = qs.filter(sequence__gt=h.sequence)
     else:
-        qs = qs.filter(changed_at__gt=h.changed_at)
+        # سجل بلا تسلسل سابق للترحيل: كل سجل مسلسل لاحق له مهما قالت ساعة الجهاز
+        qs = qs.filter(Q(sequence__isnull=False) | Q(changed_at__gt=h.changed_at))
     later = qs.values_list("bulk_job_id", flat=True)
     applied = BulkRepriceJob.objects.filter(pk__in=set(later), status="applied").order_by(
         "-created_at"

@@ -68,7 +68,8 @@ class Manifest:
     def from_json(cls, raw: bytes) -> "Manifest":
         try:
             data = json.loads(raw.decode("utf-8"))
-        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        except (UnicodeDecodeError, ValueError, RecursionError) as exc:
+            # ValueError يشمل JSONDecodeError وأرقاماً بآلاف الخانات؛ RecursionError للتداخل المفرط
             raise CorruptArchiveError("manifest غير قابل للقراءة") from exc
         if not isinstance(data, dict) or data.get("format") != FORMAT:
             raise CorruptArchiveError("صيغة النسخة غير معروفة")
@@ -80,6 +81,7 @@ class Manifest:
             for name in TEXT_FIELDS:
                 if not isinstance(data[name], str):
                     raise ValueError(name)
+                data[name].encode("utf-8")  # حرف بديل منفرد (\\ud800) يفشل هنا لا عند العرض
             uuid.UUID(data["backup_id"])
             uuid.UUID(data["store_id"])
             if len(bytes.fromhex(data["nonce"])) != NONCE_BYTES:

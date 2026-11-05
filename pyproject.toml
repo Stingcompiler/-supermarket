@@ -42,6 +42,7 @@ select = ["E", "F", "W", "I", "B", "UP"]
 "tests/test_phase5_backup_gate.py" = ["F811"]
 "tests/test_review_gate5_fixes.py" = ["F811"]
 "tests/test_review_rr_fixes.py" = ["F811"]
+"tests/test_review_n015_n016.py" = ["F811"]
 
 [dependency-groups]
 dev = [

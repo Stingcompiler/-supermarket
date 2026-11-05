@@ -70,14 +70,14 @@ class SalesSearchView(APIView):
 def _return_info(sale: Sale) -> dict:
     """للعرض: الكمية القابلة للرد لكل بند، وغير المسدَّد، والمدفوع القابل للرد."""
     lines = []
-    for ln in sale.lines.select_related("product", "product_unit__unit"):
+    sale_lines = list(sale.lines.select_related("product", "product_unit__unit"))
+    shares = posting._line_net_shares(sale, sale_lines)  # حصة البند بعد خصم الفاتورة
+    for ln in sale_lines:
         # المتبقي بالوحدة الأساسية (يمكن رد عبوة من كرتونة)، ويُعرض بوحدة البيع أيضاً
-        returned_base = (
-            SalesReturnLine.objects.filter(
-                sale_line=ln, sales_return__status=DocumentStatus.POSTED
-            ).aggregate(s=Sum("base_qty_milli"))["s"]
-            or 0
-        )
+        agg = SalesReturnLine.objects.filter(
+            sale_line=ln, sales_return__status=DocumentStatus.POSTED
+        ).aggregate(q=Sum("base_qty_milli"), a=Sum("amount"))
+        returned_base, refunded = agg["q"] or 0, agg["a"] or 0
         factor = ln.unit_factor_milli or 1000
         returnable_base = ln.base_qty_milli - returned_base
         lines.append(
@@ -97,6 +97,8 @@ def _return_info(sale: Sale) -> dict:
                 "returnable_base_milli": returnable_base,
                 "unit_price": ln.unit_price,
                 "total": ln.total,
+                "net_total": shares[ln.id],
+                "refunded": refunded,
             }
         )
     entry = None
@@ -155,19 +157,32 @@ class SaleReturnInfoView(APIView):
         return Response({"sale": sale_json(sale), **_return_info(sale)})
 
 
+def _return_lines(d) -> list:
+    return [
+        posting.ReturnLineInput(
+            sale_line_id=str(x.get("sale_line_id")),
+            qty_milli=x.get("qty_milli"),
+            base_qty_milli=x.get("base_qty_milli"),
+        )
+        for x in d.get("lines") or []
+    ]
+
+
+class SalesReturnQuoteView(APIView):
+    """قيمة المرتجع المقترح كما سيحسبها الخادم عند الاعتماد؛ لا كتابة. الواجهة تعرضها ولا تحسبها."""
+
+    permission_classes = [P.roles(P.READ_ALL)]
+
+    def post(self, request, pk):
+        return Response(posting.quote_sales_return(pk, _return_lines(request.data)))
+
+
 class SalesReturnCreateView(APIView):
     permission_classes = [P.perm("sale.return")]
 
     def post(self, request, pk):
         d = request.data
-        lines = [
-            posting.ReturnLineInput(
-                sale_line_id=str(x.get("sale_line_id")),
-                qty_milli=x.get("qty_milli"),
-                base_qty_milli=x.get("base_qty_milli"),
-            )
-            for x in d.get("lines") or []
-        ]
+        lines = _return_lines(d)
         shift = Shift.objects.filter(status=ShiftStatus.OPEN).first()
         data = posting.ReturnInput(
             sale_id=str(pk),

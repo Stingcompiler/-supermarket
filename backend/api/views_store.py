@@ -2,11 +2,13 @@
 
 import datetime as dt
 import logging
+import uuid
 
 from django.db import transaction
 from django.db.models import Q, Sum
 from django.utils import timezone
 from rest_framework import serializers
+from rest_framework.exceptions import ValidationError
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
@@ -200,7 +202,7 @@ def customer_json(c: Customer, with_position=False) -> dict:
         today = timezone.localdate()
         overdue = (
             ReceivableEntry.objects.filter(
-                customer=c, remaining__gt=0, due_date__lt=today
+                customer=c, remaining__gt=0, reversed_by__isnull=True, due_date__lt=today
             ).aggregate(s=Sum("remaining"))["s"]
             or 0
         )
@@ -238,9 +240,9 @@ class CustomersView(APIView):
             qs = qs.filter(receivable_balance__gt=0)
         today = timezone.localdate()
         overdue_ids = set(
-            ReceivableEntry.objects.filter(remaining__gt=0, due_date__lt=today).values_list(
-                "customer_id", flat=True
-            )
+            ReceivableEntry.objects.filter(
+                remaining__gt=0, reversed_by__isnull=True, due_date__lt=today
+            ).values_list("customer_id", flat=True)
         )
         if request.query_params.get("filter") == "overdue":
             qs = qs.filter(id__in=overdue_ids)
@@ -358,9 +360,9 @@ class CustomerStatementView(APIView):
                 "due_date": e.due_date.isoformat(),
                 "kind": e.kind,
             }
-            for e in ReceivableEntry.objects.filter(customer=c, remaining__gt=0).order_by(
-                "due_date", "sequence"
-            )
+            for e in ReceivableEntry.objects.filter(
+                customer=c, remaining__gt=0, reversed_by__isnull=True
+            ).order_by("due_date", "sequence")
         ]
         return Response(
             {
@@ -397,7 +399,18 @@ class CustomerReceiptsView(APIView):
         ser.is_valid(raise_exception=True)
         d = ser.validated_data
         shift = Shift.objects.filter(status=ShiftStatus.OPEN).first()
-        manual = [(a["entry_id"], int(a["amount"])) for a in d.get("allocations") or []] or None
+        manual = []
+        for a in d.get("allocations") or []:
+            amount = a.get("amount")
+            entry_id = str(a.get("entry_id") or "")
+            if isinstance(amount, bool) or not isinstance(amount, int) or amount <= 0:
+                raise ValidationError({"detail": "مبلغ التخصيص عدد صحيح موجب"})
+            try:
+                uuid.UUID(entry_id)
+            except ValueError as exc:
+                raise ValidationError({"detail": "معرّف القيد غير صالح"}) from exc
+            manual.append((entry_id, amount))
+        manual = manual or None
         res = posting.post_receipt(
             request.user,
             pk,
@@ -798,7 +811,9 @@ class DashboardView(APIView):
         collections = CustomerReceipt.objects.filter(
             posted_at__gte=start, kind=ReceiptKind.COLLECTION
         )
-        overdue = ReceivableEntry.objects.filter(remaining__gt=0, due_date__lt=today)
+        overdue = ReceivableEntry.objects.filter(
+            remaining__gt=0, reversed_by__isnull=True, due_date__lt=today
+        )
         low = StockBalance.objects.filter(
             product__is_active=True, product__reorder_level_milli__gt=0
         )

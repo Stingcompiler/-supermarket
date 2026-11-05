@@ -93,6 +93,15 @@ def migrate_with_safety(migrate=None, app_version: str = "") -> dict:
     from backend.backup.snapshot import snapshot_database
 
     migrate = migrate or (lambda: call_command("migrate", interactive=False, verbosity=0))
+    try:
+        # استعادة قُطعت بين تنحية القاعدة ووضع الجديدة: تُعاد المنحّاة قبل أي ترحيل
+        from backend.backup.restore import recover_interrupted
+
+        outcome = recover_interrupted()
+        if outcome != "clean":
+            log.warning("interrupted restore found at startup: %s", outcome)
+    except Exception:  # noqa: BLE001
+        log.exception("recovery of an interrupted restore failed")
     db = paths.db_path()
     pending = pending_migrations()
     if not pending:

@@ -40,7 +40,7 @@ def _read_marker(root: Path) -> dict | None:
         return None
     try:
         data = json.loads(marker.read_text(encoding="utf-8"))
-    except (json.JSONDecodeError, OSError):
+    except (ValueError, OSError, RecursionError):  # ValueError: JSON معطوب أو غير UTF-8
         return None
     return data if isinstance(data, dict) else None
 
@@ -102,11 +102,7 @@ def newer_imports(manifest: Manifest) -> list[dict]:
             continue
         if theirs > mine:
             found.append(
-                {
-                    "backup_id": other_id,
-                    "created_at": data.get("created_at", ""),
-                    "last_sequence": theirs[0],
-                }
+                {"backup_id": other_id, "created_at": theirs[1], "last_sequence": theirs[0]}
             )
     found.sort(key=lambda d: (d["last_sequence"], d["created_at"]), reverse=True)
     return found

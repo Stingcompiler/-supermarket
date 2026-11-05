@@ -461,6 +461,9 @@ class PermissionMatrixView(APIView):
                 return Response(
                     {"error": "invalid", "detail": "المالك يملك كل الصلاحيات"}, status=422
                 )
+            if granted is True and not CATALOG[code][2]:
+                # غير القابلة للتفويض (إعفاء، أرصدة افتتاحية، استعادة، موظفون) لا تُمنح لدور أيضاً
+                return Response({"error": "invalid", "detail": "هذه الصلاحية لا تُفوَّض"}, status=422)
             if granted is None:
                 RolePermission.objects.filter(role_id=role, permission_id=code).delete()
             else:

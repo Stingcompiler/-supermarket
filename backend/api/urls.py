@@ -59,6 +59,7 @@ urlpatterns = [
     path("sales/search/", DB.SalesSearchView.as_view()),
     path("sales/<uuid:pk>/return-info/", DB.SaleReturnInfoView.as_view()),
     path("sales/<uuid:pk>/returns/", DB.SalesReturnCreateView.as_view()),
+    path("sales/<uuid:pk>/return-quote/", DB.SalesReturnQuoteView.as_view()),
     path("customers/<uuid:pk>/apply-credit/", DB.ApplyCreditView.as_view()),
     path("customers/<uuid:pk>/waive/", DB.WaiveView.as_view()),
     path("customers/<uuid:pk>/credit/", DB.CustomerCreditInfoView.as_view()),

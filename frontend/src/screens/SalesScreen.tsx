@@ -80,6 +80,8 @@ interface ReturnInfo {
     returnable_milli: number;
     unit_price: number;
     total: number;
+    net_total?: number;
+    refunded?: number;
   }[];
   unpaid: number;
   refundable: number;
@@ -98,6 +100,24 @@ interface ReturnInfo {
   }[];
 }
 
+/** تقدير محلي بصيغة الخادم نفسها (تراكمي من حصة البند بعد خصم الفاتورة) ريثما يصل جواب quote. */
+function localEstimate(info: ReturnInfo, qtys: Record<string, string>) {
+  return info.lines.reduce((sum, l) => {
+    const m = parseQtyMilli(qtys[l.id] ?? "");
+    if (!m) return sum;
+    const net = l.net_total ?? l.total;
+    const done = l.returned_milli + m;
+    const cumulative = Math.floor((net * done * 2 + l.qty_milli) / (2 * l.qty_milli)); // نصف لأعلى
+    return sum + cumulative - (l.refunded ?? 0);
+  }, 0);
+}
+
+function returnLines(info: ReturnInfo, qtys: Record<string, string>) {
+  return info.lines
+    .map((l) => ({ sale_line_id: l.id, qty_milli: parseQtyMilli(qtys[l.id] ?? "") ?? 0 }))
+    .filter((l) => l.qty_milli > 0);
+}
+
 export function SaleDetailScreen() {
   const { id } = useParams();
   const { user, readOnly } = useSession();
@@ -109,6 +129,7 @@ export function SaleDetailScreen() {
   const [printNote, setPrintNote] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [quoteState, setQuoteState] = useState<{ key: string; total: number } | null>(null);
   const key = useRef<string | null>(null);
 
   const load = useCallback(() => {
@@ -118,6 +139,32 @@ export function SaleDetailScreen() {
   }, [id]);
   useEffect(load, [load]);
 
+  // كلما تغيّرت الكميات يُسأل الخادم عن قيمة المرتجع؛ القيمة المعروضة هي جواب الكميات الحالية فقط
+  const qtysKey = JSON.stringify(qtys);
+  useEffect(() => {
+    if (!info) return;
+    const lines = returnLines(info, JSON.parse(qtysKey) as Record<string, string>);
+    if (lines.length === 0) return;
+    let alive = true;
+    post<{ total: number }>(`/api/sales/${id}/return-quote/`, { lines })
+      .then((q) => {
+        if (alive && typeof q.total === "number") setQuoteState({ key: qtysKey, total: q.total });
+      })
+      .catch((err) => {
+        if (alive) setError(err instanceof HttpError ? err.message : String(err));
+      });
+    return () => {
+      alive = false;
+    };
+  }, [id, info, qtysKey]);
+  // جواب الخادم للكميات الحالية هو المعتمد؛ وإلا تقدير محلي بالصيغة نفسها حتى يصل
+  const quote =
+    quoteState && quoteState.key === qtysKey
+      ? quoteState.total
+      : info
+        ? localEstimate(info, qtys)
+        : 0;
+
   if (!info)
     return (
       <AppShell title={t("sales.title")}>
@@ -125,11 +172,8 @@ export function SaleDetailScreen() {
       </AppShell>
     );
 
-  // قيمة المرتجع للعرض فقط (نفس قاعدة الخادم: صافي البند × الكمية ÷ كمية البند، نصف لأعلى)
-  const value = info.lines.reduce((sum, l) => {
-    const m = parseQtyMilli(qtys[l.id] ?? "");
-    return sum + (m ? Math.floor((l.total * m * 2 + l.qty_milli) / (2 * l.qty_milli)) : 0);
-  }, 0);
+  // قيمة المرتجع من الخادم (quote): تراكمية وبعد خصم الفاتورة؛ الواجهة لا تحسبها بنفسها
+  const value = quote;
   const reduce = parseAmount(split.reduce || "0") ?? 0;
   const cash = parseAmount(split.cash || "0") ?? 0;
   const credit = parseAmount(split.credit || "0") ?? 0;
@@ -149,9 +193,7 @@ export function SaleDetailScreen() {
     if (!reason.trim()) return setError(t("ret.reason"));
     if (reduce + cash + credit !== value) return setError(t("ret.mustEqual"));
     if (cash + credit > info.refundable) return setError(t("ret.noCashUnpaid"));
-    const lines = info.lines
-      .map((l) => ({ sale_line_id: l.id, qty_milli: parseQtyMilli(qtys[l.id] ?? "") ?? 0 }))
-      .filter((l) => l.qty_milli > 0);
+    const lines = returnLines(info, qtys);
     if (!key.current) key.current = crypto.randomUUID();
     setBusy(true);
     try {

@@ -1150,5 +1150,8 @@
   "audit.yes": "نعم",
   "audit.no": "لا",
   "reader.olderWarning": "هذه النسخة أقدم من نسخة سبق فتحها على هذا الجهاز؛ قد تنقصها عمليات أحدث.",
-  "reader.openAnyway": "فتح رغم ذلك"
+  "reader.openAnyway": "فتح رغم ذلك",
+  "product.defaultUnit": "عبوة",
+  "ret.inUnit": "الكمية بـ",
+  "audit.costHidden": "مبالغ الشراء والتكلفة مخفية (تحتاج صلاحية التكلفة)"
 }

@@ -6,7 +6,7 @@ from backend.core import store_settings
 from backend.core.models import Store
 from backend.sales.models import BankStatus, PaymentMethod, Sale
 
-from .receipt import ReceiptData, ReceiptLine, money
+from .receipt import ReceiptData, ReceiptLine, money, qty
 
 COPY_BANNER = "نسخة"
 
@@ -115,15 +115,26 @@ def payment_receipt(receipt, *, copy: bool = False) -> ReceiptData:
 def return_receipt(ret, *, copy: bool = False) -> ReceiptData:
     store = Store.objects.first()
     lang = receipt_lang()
-    lines = [
-        ReceiptLine(
-            name=rl.sale_line.product.name_ar,
-            qty_milli=rl.qty_milli,
-            unit_price=rl.sale_line.unit_price,
-            total=rl.amount,
+    lines = []
+    for rl in ret.lines.select_related(
+        "sale_line__product__base_unit", "sale_line__product_unit__unit"
+    ):
+        sl = rl.sale_line
+        # المرتجع بوحدة البيع إن كان مضاعفاً كاملاً لها، وإلا بالوحدة الأساسية (عبوة من كرتونة)
+        if sl.product_unit_id and rl.base_qty_milli % sl.unit_factor_milli == 0:
+            q, unit = rl.qty_milli, sl.product_unit.unit
+        else:
+            q, unit = rl.base_qty_milli, sl.product.base_unit
+        unit_name = unit.name_en if lang == "en" and unit.name_en else unit.name_ar
+        lines.append(
+            ReceiptLine(
+                name=product_name(sl.product, lang),
+                qty_milli=q,
+                unit_price=sl.unit_price,
+                total=rl.amount,
+                detail=f"{qty(q)} {unit_name}",
+            )
         )
-        for rl in ret.lines.select_related("sale_line__product")
-    ]
     totals = []
     if ret.reduce_debt:
         totals.append(("خُصم من الدين", money(ret.reduce_debt)))

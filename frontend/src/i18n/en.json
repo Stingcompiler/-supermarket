@@ -1150,5 +1150,8 @@
   "audit.yes": "Yes",
   "audit.no": "No",
   "reader.olderWarning": "This backup is older than one already opened on this device; newer transactions may be missing.",
-  "reader.openAnyway": "Open anyway"
+  "reader.openAnyway": "Open anyway",
+  "product.defaultUnit": "piece",
+  "ret.inUnit": "Quantity in",
+  "audit.costHidden": "Purchase amounts and costs hidden (needs the cost permission)"
 }

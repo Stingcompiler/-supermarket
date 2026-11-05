@@ -4,9 +4,26 @@ from django.utils import timezone
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from backend.accounts.permissions import has_perm
 from backend.core.models import AuditEvent
 
 from . import permissions as P
+
+# إجراءات تكشف حمولتها المشتريات والتكلفة (أمر العمل 5: «المشتريات والتكلفة» للمدير بتفويض)
+COST_ACTIONS = ("purchase", "purchase_return", "supplier_payment", "stock.opening")
+# مفاتيح مالية في تلك الإجراءات؛ وأي مفتاح فيه «cost» في أي إجراء
+COST_KEYS = {"total", "payable", "amount", "unit_cost"}
+
+
+def visible_payload(action: str, payload: dict, show_cost: bool) -> tuple[dict, bool]:
+    """الحمولة كما يراها المستخدم: بلا تكلفة ولا مبالغ مشتريات لمن لا يملك `cost.view` (3-5)."""
+    if show_cost or not isinstance(payload, dict):
+        return payload, False
+    cost_action = action.startswith(COST_ACTIONS)
+    kept = {
+        k: v for k, v in payload.items() if "cost" not in k and not (cost_action and k in COST_KEYS)
+    }
+    return kept, len(kept) != len(payload)
 
 
 class AuditView(APIView):
@@ -34,21 +51,26 @@ class AuditView(APIView):
         if params.get("before"):
             qs = qs.filter(sequence__lt=int(params["before"]))
         rows = list(qs[:100])
+        show_cost = has_perm(request.user, "cost.view")
+        results = []
+        for e in rows:
+            payload, hidden = visible_payload(e.action, e.payload, show_cost)
+            results.append(
+                {
+                    "sequence": e.sequence,
+                    "at": e.created_at.isoformat(),
+                    "actor": e.actor.display_name if e.actor else "",
+                    "actor_id": str(e.actor_id) if e.actor_id else None,
+                    "action": e.action,
+                    "target_type": e.target_type,
+                    "target_id": str(e.target_id) if e.target_id else None,
+                    "payload": payload,
+                    "cost_hidden": hidden,
+                }
+            )
         return Response(
             {
-                "results": [
-                    {
-                        "sequence": e.sequence,
-                        "at": e.created_at.isoformat(),
-                        "actor": e.actor.display_name if e.actor else "",
-                        "actor_id": str(e.actor_id) if e.actor_id else None,
-                        "action": e.action,
-                        "target_type": e.target_type,
-                        "target_id": str(e.target_id) if e.target_id else None,
-                        "payload": e.payload,
-                    }
-                    for e in rows
-                ],
+                "results": results,
                 "next_before": rows[-1].sequence if len(rows) == 100 else None,
             }
         )

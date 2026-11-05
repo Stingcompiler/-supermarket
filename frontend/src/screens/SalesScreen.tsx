@@ -82,6 +82,10 @@ interface ReturnInfo {
     total: number;
     net_total?: number;
     refunded?: number;
+    base_unit?: string;
+    unit_factor_milli?: number;
+    base_qty_milli?: number;
+    returnable_base_milli?: number;
   }[];
   unpaid: number;
   refundable: number;
@@ -100,22 +104,44 @@ interface ReturnInfo {
   }[];
 }
 
+type ReturnLineInfo = ReturnInfo["lines"][number];
+
+/** بند بيع بوحدة غير الأساسية (كرتونة): يُدخل المرتجع بالوحدة الأساسية (عبوات) ليمكن رد بعضها. */
+function byPack(l: ReturnLineInfo) {
+  return (l.unit_factor_milli ?? 1000) !== 1000;
+}
+
+/** الكمية والمتبقي بالوحدة الأساسية (للكرتونة) أو بوحدة البيع. */
+function entryView(l: ReturnLineInfo) {
+  return byPack(l)
+    ? { returnable: l.returnable_base_milli ?? 0, unit: l.base_unit ?? l.unit }
+    : { returnable: l.returnable_milli, unit: l.unit };
+}
+
 /** تقدير محلي بصيغة الخادم نفسها (تراكمي من حصة البند بعد خصم الفاتورة) ريثما يصل جواب quote. */
 function localEstimate(info: ReturnInfo, qtys: Record<string, string>) {
   return info.lines.reduce((sum, l) => {
     const m = parseQtyMilli(qtys[l.id] ?? "");
     if (!m) return sum;
+    const factor = l.unit_factor_milli ?? 1000;
+    const totalBase = l.base_qty_milli ?? l.qty_milli;
+    const returnedBase = totalBase - (l.returnable_base_milli ?? l.returnable_milli);
+    const mBase = byPack(l) ? m : Math.floor((m * factor) / 1000);
     const net = l.net_total ?? l.total;
-    const done = l.returned_milli + m;
-    const cumulative = Math.floor((net * done * 2 + l.qty_milli) / (2 * l.qty_milli)); // نصف لأعلى
+    const done = returnedBase + mBase;
+    const cumulative = Math.floor((net * done * 2 + totalBase) / (2 * totalBase)); // نصف لأعلى
     return sum + cumulative - (l.refunded ?? 0);
   }, 0);
 }
 
 function returnLines(info: ReturnInfo, qtys: Record<string, string>) {
-  return info.lines
-    .map((l) => ({ sale_line_id: l.id, qty_milli: parseQtyMilli(qtys[l.id] ?? "") ?? 0 }))
-    .filter((l) => l.qty_milli > 0);
+  return info.lines.flatMap((l) => {
+    const m = parseQtyMilli(qtys[l.id] ?? "") ?? 0;
+    if (m <= 0) return [];
+    return [
+      byPack(l) ? { sale_line_id: l.id, base_qty_milli: m } : { sale_line_id: l.id, qty_milli: m },
+    ];
+  });
 }
 
 export function SaleDetailScreen() {
@@ -130,6 +156,7 @@ export function SaleDetailScreen() {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [quoteState, setQuoteState] = useState<{ key: string; total: number } | null>(null);
+  const [quoteError, setQuoteError] = useState<{ key: string; message: string } | null>(null);
   const key = useRef<string | null>(null);
 
   const load = useCallback(() => {
@@ -139,8 +166,10 @@ export function SaleDetailScreen() {
   }, [id]);
   useEffect(load, [load]);
 
-  // كلما تغيّرت الكميات يُسأل الخادم عن قيمة المرتجع؛ القيمة المعروضة هي جواب الكميات الحالية فقط
+  // كلما تغيّرت الكميات أو المرتجعات السابقة يُسأل الخادم عن قيمة المرتجع؛ المفتاح يجمعهما فلا
+  // يُعرض جواب قديم لكميات أُعيد إدخالها بعد مرتجع (3-S4)
   const qtysKey = JSON.stringify(qtys);
+  const quoteKey = `${qtysKey}|${info?.returns.length ?? 0}`;
   useEffect(() => {
     if (!info) return;
     const lines = returnLines(info, JSON.parse(qtysKey) as Record<string, string>);
@@ -148,22 +177,31 @@ export function SaleDetailScreen() {
     let alive = true;
     post<{ total: number }>(`/api/sales/${id}/return-quote/`, { lines })
       .then((q) => {
-        if (alive && typeof q.total === "number") setQuoteState({ key: qtysKey, total: q.total });
+        if (alive && typeof q.total === "number") setQuoteState({ key: quoteKey, total: q.total });
       })
       .catch((err) => {
-        if (alive) setError(err instanceof HttpError ? err.message : String(err));
+        if (alive)
+          setQuoteError({
+            key: quoteKey,
+            message: err instanceof HttpError ? err.message : String(err),
+          });
       });
     return () => {
       alive = false;
     };
-  }, [id, info, qtysKey]);
+  }, [id, info, qtysKey, quoteKey]);
   // جواب الخادم للكميات الحالية هو المعتمد؛ وإلا تقدير محلي بالصيغة نفسها حتى يصل
   const quote =
-    quoteState && quoteState.key === qtysKey
+    quoteState && quoteState.key === quoteKey
       ? quoteState.total
       : info
         ? localEstimate(info, qtys)
         : 0;
+  // خطأ quote يخص الكميات التي سببته وحدها، ويزول متى تغيّرت أو نجح quote لها
+  const quoteMessage =
+    quoteError && quoteError.key === quoteKey && quoteState?.key !== quoteKey
+      ? quoteError.message
+      : null;
 
   if (!info)
     return (
@@ -277,35 +315,41 @@ export function SaleDetailScreen() {
               </tr>
             </thead>
             <tbody>
-              {info.lines.map((l) => (
-                <tr key={l.id}>
-                  <td>{l.product}</td>
-                  <td data-align="end">
-                    <QuantityValue milli={l.qty_milli} unit={l.unit} />
-                  </td>
-                  <td data-align="end">
-                    <QuantityValue milli={l.returned_milli} />
-                  </td>
-                  <td data-align="end">
-                    <QuantityValue milli={l.returnable_milli} />
-                  </td>
-                  <td data-align="end">
-                    <MoneyValue amount={l.unit_price} />
-                  </td>
-                  {canReturn && (
-                    <td>
-                      <input
-                        className="cell-input ltr"
-                        aria-label={`${t("ret.qty")} ${l.product}`}
-                        disabled={l.returnable_milli <= 0}
-                        placeholder={qty(l.returnable_milli)}
-                        value={qtys[l.id] ?? ""}
-                        onChange={(e) => setQtys({ ...qtys, [l.id]: e.target.value })}
-                      />
+              {info.lines.map((l) => {
+                const v = entryView(l);
+                const totalEntry = byPack(l) ? (l.base_qty_milli ?? 0) : l.qty_milli;
+                return (
+                  <tr key={l.id}>
+                    <td>{l.product}</td>
+                    <td data-align="end">
+                      <QuantityValue milli={l.qty_milli} unit={l.unit} />
                     </td>
-                  )}
-                </tr>
-              ))}
+                    <td data-align="end">
+                      <QuantityValue milli={totalEntry - v.returnable} unit={v.unit} />
+                    </td>
+                    <td data-align="end">
+                      <QuantityValue milli={v.returnable} unit={v.unit} />
+                    </td>
+                    <td data-align="end">
+                      <MoneyValue amount={l.unit_price} />
+                    </td>
+                    {canReturn && (
+                      <td>
+                        <input
+                          className="cell-input ltr"
+                          aria-label={`${t("ret.qty")} ${l.product}`}
+                          title={byPack(l) ? `${t("ret.inUnit")} ${v.unit}` : undefined}
+                          disabled={v.returnable <= 0}
+                          placeholder={qty(v.returnable)}
+                          value={qtys[l.id] ?? ""}
+                          onChange={(e) => setQtys({ ...qtys, [l.id]: e.target.value })}
+                        />
+                        {byPack(l) && <span className="hint"> {v.unit}</span>}
+                      </td>
+                    )}
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </div>
@@ -353,7 +397,7 @@ export function SaleDetailScreen() {
                 />
               )}
             </div>
-            <InlineError message={error} />
+            <InlineError message={error ?? quoteMessage} />
             <div className="row-end">
               <Button variant="primary" onClick={submit} disabled={busy}>
                 {t("ret.submit")}

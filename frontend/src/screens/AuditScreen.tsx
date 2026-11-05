@@ -14,6 +14,7 @@ interface Event {
   action: string;
   target_type: string;
   payload: Record<string, unknown>;
+  cost_hidden?: boolean;
 }
 
 export function AuditScreen() {
@@ -94,6 +95,7 @@ export function AuditScreen() {
                       </span>
                     ))}
                   </span>
+                  {r.cost_hidden && <span className="hint">{t("audit.costHidden")}</span>}
                   <details className="audit-raw">
                     <summary>{t("audit.raw")}</summary>
                     <code className="ltr payload">{JSON.stringify(r.payload, null, 1)}</code>

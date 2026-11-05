@@ -37,6 +37,9 @@ class ReceiptLine:
     qty_milli: int
     unit_price: int
     total: int
+    # سطر التفصيل تحت الاسم؛ None = «الكمية × سعر الوحدة». للمرتجع: الكمية ووحدتها فقط، لأن
+    # المبلغ بعد خصم الفاتورة لا يساوي الكمية × السعر
+    detail: str | None = None
 
 
 @dataclass(frozen=True)
@@ -258,7 +261,11 @@ def render(data: ReceiptData, paper_mm: int) -> Image.Image:
     c.rule()
 
     for line in data.lines:
-        detail = f"{qty(line.qty_milli)} × {money(line.unit_price)}"
+        detail = (
+            line.detail
+            if line.detail is not None
+            else f"{qty(line.qty_milli)} × {money(line.unit_price)}"
+        )
         if en:
             c.row(money(line.total), line.name, size=22, bold=True)
             c.row("", detail, size=18)

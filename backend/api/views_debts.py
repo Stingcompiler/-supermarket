@@ -7,7 +7,9 @@
 import datetime as dt
 
 from django.db.models import Count, Q, Sum
+from django.shortcuts import get_object_or_404
 from django.utils import timezone
+from rest_framework.exceptions import ValidationError
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
@@ -157,15 +159,33 @@ class SaleReturnInfoView(APIView):
         return Response({"sale": sale_json(sale), **_return_info(sale)})
 
 
-def _return_lines(d) -> list:
-    return [
-        posting.ReturnLineInput(
-            sale_line_id=str(x.get("sale_line_id")),
-            qty_milli=x.get("qty_milli"),
-            base_qty_milli=x.get("base_qty_milli"),
+def _return_lines(sale: Sale, d) -> list:
+    """بنود المرتجع من الطلب بعد التحقق من شكلها: مدخل معطوب يرجع 400 لا 500 (3-S3)."""
+    if not isinstance(d, dict):
+        raise ValidationError({"detail": "طلب المرتجع كائن"})
+    raw = d.get("lines")
+    if raw is None:
+        raw = []
+    if not isinstance(raw, list) or not all(isinstance(x, dict) for x in raw):
+        raise ValidationError({"detail": "بنود المرتجع قائمة من بنود"})
+    line_ids = {str(i) for i in sale.lines.values_list("id", flat=True)}
+    lines = []
+    for x in raw:
+        sale_line_id = str(x.get("sale_line_id") or "")
+        if sale_line_id not in line_ids:
+            raise ValidationError({"detail": "بند ليس من هذه الفاتورة"})
+        for name in ("qty_milli", "base_qty_milli"):
+            q = x.get(name)
+            if q is not None and (isinstance(q, bool) or not isinstance(q, int)):
+                raise ValidationError({"detail": "كمية المرتجع عدد صحيح بوحدة الألف"})
+        lines.append(
+            posting.ReturnLineInput(
+                sale_line_id=sale_line_id,
+                qty_milli=x.get("qty_milli"),
+                base_qty_milli=x.get("base_qty_milli"),
+            )
         )
-        for x in d.get("lines") or []
-    ]
+    return lines
 
 
 class SalesReturnQuoteView(APIView):
@@ -174,7 +194,8 @@ class SalesReturnQuoteView(APIView):
     permission_classes = [P.roles(P.READ_ALL)]
 
     def post(self, request, pk):
-        return Response(posting.quote_sales_return(pk, _return_lines(request.data)))
+        sale = get_object_or_404(Sale, pk=pk)
+        return Response(posting.quote_sales_return(sale.id, _return_lines(sale, request.data)))
 
 
 class SalesReturnCreateView(APIView):
@@ -182,7 +203,8 @@ class SalesReturnCreateView(APIView):
 
     def post(self, request, pk):
         d = request.data
-        lines = _return_lines(d)
+        sale = get_object_or_404(Sale, pk=pk)
+        lines = _return_lines(sale, d)
         shift = Shift.objects.filter(status=ShiftStatus.OPEN).first()
         data = posting.ReturnInput(
             sale_id=str(pk),

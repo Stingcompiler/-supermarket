@@ -4,6 +4,7 @@ import { Dialog, Field, InlineError } from "../components/ui";
 import { parseAmount, parseQtyMilli } from "../format";
 import { HttpError, newKey, post } from "../http";
 import { t } from "../i18n";
+import { can, useSession } from "../session";
 import type { Product } from "../types";
 
 export function ProductForm({
@@ -13,10 +14,13 @@ export function ProductForm({
   onClose: () => void;
   onSaved: (p: Product) => void;
 }) {
+  const { user } = useSession();
+  // الرصيد الافتتاحي يضع تكلفة المخزون: من صلاحية المشتريات والتكلفة (D-121)
+  const canOpening = can(user, "purchase.manage");
   const [f, setF] = useState({
     name: "",
     sku: "",
-    unit: "عبوة",
+    unit: t("product.defaultUnit"),
     price: "",
     weighed: false,
     barcode: "",
@@ -48,8 +52,8 @@ export function ProductForm({
           sale_price: price,
           is_weighed: f.weighed,
           barcode: f.barcode.trim(),
-          opening_qty_milli: qtyMilli,
-          opening_cost_milli: costPound * 1000,
+          opening_qty_milli: canOpening ? qtyMilli : 0,
+          opening_cost_milli: canOpening ? costPound * 1000 : 0,
           reorder_level_milli: reorder,
         },
         key,
@@ -114,19 +118,23 @@ export function ProductForm({
           value={f.reorder}
           onChange={(e) => setF({ ...f, reorder: e.target.value })}
         />
-        <Field
-          label={t("product.openingQty")}
-          className="ltr"
-          value={f.qty}
-          onChange={(e) => setF({ ...f, qty: e.target.value })}
-        />
-        <Field
-          label={t("product.openingCost")}
-          className="ltr"
-          inputMode="numeric"
-          value={f.cost}
-          onChange={(e) => setF({ ...f, cost: e.target.value })}
-        />
+        {canOpening && (
+          <>
+            <Field
+              label={t("product.openingQty")}
+              className="ltr"
+              value={f.qty}
+              onChange={(e) => setF({ ...f, qty: e.target.value })}
+            />
+            <Field
+              label={t("product.openingCost")}
+              className="ltr"
+              inputMode="numeric"
+              value={f.cost}
+              onChange={(e) => setF({ ...f, cost: e.target.value })}
+            />
+          </>
+        )}
       </div>
       <label className="check">
         <input

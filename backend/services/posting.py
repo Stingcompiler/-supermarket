@@ -713,8 +713,9 @@ def confirm_bank_transfer(
                 allocation.allocate_to_entry(receipt, entry, take, next_sequence)
                 remaining -= take
             if remaining:
-                _, remaining = allocation.allocate_fifo(receipt, remaining, next_sequence)
-            if remaining:
+                # الفيض رصيد مقدم لا تخصيص على فواتير أخرى (4-T1): سند التأكيد لا يُعكس يدوياً
+                # ومستنده فاتورة مؤكدة لا تُعكس، فتخصيصه على فاتورة أخرى يمنع عكسها أبداً.
+                # الرصيد يُطبَّق على ما يراه المحصّل مناسباً (`apply_customer_credit`) أو تلقائياً.
                 CustomerCredit.objects.create(
                     customer=customer, receipt=receipt, amount=remaining, remaining=remaining
                 )

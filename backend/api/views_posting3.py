@@ -5,6 +5,7 @@
 import uuid
 
 from django.db import transaction
+from rest_framework.exceptions import ValidationError
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
@@ -45,12 +46,16 @@ class PurchasePostView(APIView):
 
 
 def return_json(r: PurchaseReturn) -> dict:
+    from .views_drafts import draft_return_total
+
+    # المسودة تُعرض بقيمتها كما سيعتمدها الاعتماد الآن، لا بما حُفظ عند إنشائها (3-U4)
+    total = draft_return_total(r) if r.status == DocumentStatus.DRAFT else r.total
     return {
         "id": str(r.id),
         "number": r.number,
         "status": r.status,
         "reason": r.reason,
-        "total": r.total,
+        "total": total,
         "purchase_id": str(r.purchase_id),
         "created_at": r.created_at.isoformat(),
         "lines": [
@@ -233,7 +238,10 @@ def _scope(data) -> dict:
     if data.get("category_id"):
         return {"category_id": str(data["category_id"])}
     if data.get("product_ids"):
-        return {"product_ids": [str(x) for x in data["product_ids"]]}
+        ids = data["product_ids"]
+        if not isinstance(ids, list):  # رقم أو منطقي → 400 لا 500 (3-U5)
+            raise ValidationError({"detail": "product_ids قائمة معرّفات"})
+        return {"product_ids": [str(x) for x in ids]}
     if data.get("all"):
         return {"all": True}
     return {}

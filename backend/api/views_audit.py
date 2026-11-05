@@ -63,7 +63,11 @@ class AuditView(APIView):
                 start = timezone.make_aware(dt.datetime.combine(day, dt.time.min))
                 qs = qs.filter(**{f"created_at__{op}": start})
         if params.get("before"):
-            qs = qs.filter(sequence__lt=int(params["before"]))
+            try:
+                before = int(params["before"])
+            except ValueError:  # 3-U5
+                return Response({"error": "invalid", "detail": "تسلسل غير صالح"}, status=400)
+            qs = qs.filter(sequence__lt=before)
         rows = list(qs[:100])
         show_cost = has_perm(request.user, "cost.view")
         supplier_openings: set = set()

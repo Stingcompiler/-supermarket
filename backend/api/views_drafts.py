@@ -138,6 +138,8 @@ def purchase_json(p: Purchase, lines: bool = True) -> dict:
 def _write_purchase_lines(purchase: Purchase, lines) -> int | Response:
     if not isinstance(lines, list) or not lines:
         return _invalid("أضف بنداً واحداً على الأقل")
+    if not all(isinstance(ln, dict) for ln in lines):  # بند ليس كائناً → 422 لا 500 (3-U5)
+        return _invalid("بنود الفاتورة قائمة من بنود")
     purchase.lines.all().delete()
     total = 0
     for i, ln in enumerate(lines, 1):
@@ -253,6 +255,29 @@ class PurchaseDetailView(APIView):
         return Response({"ok": True})
 
 
+def draft_return_total(r: PurchaseReturn) -> int:
+    """قيمة مسودة مرتجع الشراء كما سيحسبها الاعتماد الآن: البند المكرر يُجمع ويُسعَّر مرة، والسابق
+    هو المعتمد حتى هذه اللحظة (3-U4). الاعتماد يعيد الحساب ويُلزم بقيمته؛ هذا للعرض فقط."""
+    wanted: dict = {}
+    lines: dict = {}
+    for rl in r.lines.select_related("purchase_line__product"):
+        wanted[rl.purchase_line_id] = wanted.get(rl.purchase_line_id, 0) + rl.qty_milli
+        lines[rl.purchase_line_id] = rl.purchase_line
+    total = 0
+    for pl_id, qty in wanted.items():
+        pl = lines[pl_id]
+        already = (
+            PurchaseReturnLine.objects.filter(
+                purchase_line=pl, purchase_return__status="posted"
+            ).aggregate(s=Sum("qty_milli"))["s"]
+            or 0
+        )
+        if already + qty > pl.qty_milli:
+            continue  # تجاوز المتبقي: الاعتماد سيرفضه؛ لا قيمة تُعرض لهذا البند
+        total += posting.purchase_return_amount(pl, already, qty)
+    return total
+
+
 class PurchaseReturnsView(APIView):
     """مسودة مرتجع شراء من فاتورة معتمدة.
 
@@ -296,17 +321,10 @@ class PurchaseReturnsView(APIView):
                 PurchaseReturnLine.objects.create(
                     purchase_return=r, purchase_line=pl, qty_milli=qty
                 )
-                already = (
-                    PurchaseReturnLine.objects.filter(
-                        purchase_line=pl, purchase_return__status="posted"
-                    ).aggregate(s=Sum("qty_milli"))["s"]
-                    or 0
-                )
-                # القيمة كما سيحسبها الاعتماد (تراكمية من إجمالي البند، 3-T2)؛ الاعتماد يعيد حسابها
-                total += posting.purchase_return_amount(pl, already, qty)
             if not lines:
                 transaction.set_rollback(True)
                 return _invalid("أضف بنداً")
+            total = draft_return_total(r)
             r.total = total
             r.save(update_fields=["total"])
         record(
@@ -411,8 +429,11 @@ class CountDetailView(APIView):
         if c.status != "draft":
             return _invalid("الجلسة ليست مفتوحة", 409)
         reasons = set(AdjustmentReason.values)
+        items = request.data.get("lines") or []
+        if not isinstance(items, list) or not all(isinstance(i, dict) for i in items):
+            return _invalid("بنود الجرد قائمة من بنود")  # 3-U5
         with transaction.atomic():
-            for item in request.data.get("lines") or []:
+            for item in items:
                 ln = InventoryCountLine.objects.get(pk=item.get("id"), count=c)
                 value = item.get("counted_qty_milli")
                 if value is not None:
@@ -425,7 +446,7 @@ class CountDetailView(APIView):
                         transaction.set_rollback(True)
                         return _invalid(f"{ln.product.name_ar}: عدد صحيح فقط")
                 ln.counted_qty_milli = value
-                if item.get("reason") in reasons:
+                if isinstance(item.get("reason"), str) and item["reason"] in reasons:
                     ln.reason = item["reason"]
                 if "note" in item:
                     ln.note = str(item["note"])[:200]

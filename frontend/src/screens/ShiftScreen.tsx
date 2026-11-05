@@ -237,6 +237,31 @@ export function ShiftScreen() {
             <dd>
               <MoneyValue amount={shift.refunds} />
             </dd>
+            {/* كل حركة تخرج من الدرج لها سطر يفسّر النقد المتوقع (3-U1) */}
+            {shift.expenses !== 0 && (
+              <>
+                <dt>{t("shift.expenses")}</dt>
+                <dd>
+                  <MoneyValue amount={shift.expenses} />
+                </dd>
+              </>
+            )}
+            {shift.withdrawals !== 0 && (
+              <>
+                <dt>{t("shift.withdrawals")}</dt>
+                <dd>
+                  <MoneyValue amount={shift.withdrawals} />
+                </dd>
+              </>
+            )}
+            {!!shift.supplier_payments && (
+              <>
+                <dt>{t("shift.supplierPayments")}</dt>
+                <dd>
+                  <MoneyValue amount={shift.supplier_payments} />
+                </dd>
+              </>
+            )}
             <dt>
               <strong>{t("shift.expected")}</strong>
             </dt>

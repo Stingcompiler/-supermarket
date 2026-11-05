@@ -1,7 +1,9 @@
 """إيصال بيع وإيصال سداد من المستندات المعتمدة (قيمها التاريخية كما حُفظت)."""
 
+from django.db.models import Sum
 from django.utils import timezone
 
+from backend.cash.models import CashKind
 from backend.core import store_settings
 from backend.core.models import Store
 from backend.sales.models import BankStatus, PaymentMethod, Sale
@@ -168,6 +170,13 @@ def shift_receipt(shift, *, copy: bool = False) -> ReceiptData:
     lang = receipt_lang()
     close = shift.close
     s = close.summary
+    # ملخص الإغلاق المحفوظ لا يحمل دفعات الموردين (3-U1)؛ تُجمع من حركات الدرج نفسها
+    supplier_payments = s.get("supplier_payments")
+    if supplier_payments is None:
+        supplier_payments = (
+            shift.movements.filter(kind=CashKind.SUPPLIER_PAYMENT).aggregate(t=Sum("amount"))["t"]
+            or 0
+        )
     totals = [
         ("الرصيد الافتتاحي", money(s["opening_cash"])),
         ("مبيعات نقدية", money(s["cash_sales"])),
@@ -175,6 +184,7 @@ def shift_receipt(shift, *, copy: bool = False) -> ReceiptData:
         ("ردود نقدية", money(s["refunds"])),
         ("مصروفات", money(s["expenses"])),
         ("سحب", money(s["withdrawals"])),
+        ("دفعات موردين نقداً", money(supplier_payments)),
         ("النقد المتوقع", money(close.expected_cash)),
         ("المعدود", money(close.counted_cash)),
         (

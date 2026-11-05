@@ -1,5 +1,7 @@
 """تحويل أخطاء النواة إلى ردود HTTP بنص عربي ثابت الشكل: {error, detail, ...extra}."""
 
+import decimal
+
 from django.core.exceptions import ObjectDoesNotExist
 from django.core.exceptions import ValidationError as DjangoValidationError
 from rest_framework import status
@@ -39,6 +41,9 @@ def handler(exc, context):
     if isinstance(exc, ObjectDoesNotExist):
         # `Model.objects.get` لمعرّف غير موجود في أي مسار (4-S4): ليس عطلاً في الخادم
         return Response({"error": "not_found", "detail": "العنصر المطلوب غير موجود"}, status=404)
+    if isinstance(exc, (OverflowError, decimal.InvalidOperation)):
+        # عدد يتجاوز ما تحفظه القاعدة (10^30 مثلاً) يصل إلى الكتابة أو الحساب (3-U5)؛ المعاملة تُرجَع
+        return Response({"error": "invalid", "detail": "رقم خارج النطاق المقبول"}, status=400)
     if isinstance(exc, DjangoValidationError):  # معرّف بصيغة خاطئة يصل إلى الاستعلام
         return Response({"error": "invalid", "detail": "قيمة غير صالحة"}, status=400)
     response = exception_handler(exc, context)

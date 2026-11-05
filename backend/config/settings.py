@@ -42,6 +42,7 @@ MIDDLEWARE = [
     "backend.core.middleware.BootSecretMiddleware",
     "backend.core.middleware.ReaderModeMiddleware",
     "backend.core.middleware.WriteGateMiddleware",
+    "backend.core.middleware.JsonObjectBodyMiddleware",
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
     "backend.core.middleware.ApiCsrfMiddleware",

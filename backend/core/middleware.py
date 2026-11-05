@@ -7,6 +7,7 @@
 """
 
 import hmac
+import json
 from urllib.parse import urlencode
 
 from django.conf import settings
@@ -113,5 +114,33 @@ class ApiCsrfMiddleware:
             if rejection is not None:
                 return JsonResponse(
                     {"error": "csrf", "detail": "رمز الحماية مفقود؛ أعد تحميل الصفحة."}, status=403
+                )
+        return self.get_response(request)
+
+
+class JsonObjectBodyMiddleware:
+    """كل طلب كتابة JSON إلى /api/ جسمه كائن: قائمة أو نص أو رقم → 400 قبل أي عرض (3-U5).
+
+    لا مسار يقبل جسماً غير كائن؛ العروض كلها تقرأ `request.data.get(...)` فكان الجسم غير الكائن
+    يصل إليها فيرد 500. الجسم الفارغ والرفع بغير JSON لا يُمسّان.
+    """
+
+    def __init__(self, get_response):
+        self.get_response = get_response
+
+    def __call__(self, request):
+        if (
+            request.method in ("POST", "PUT", "PATCH")
+            and request.path.startswith("/api/")
+            and request.content_type == "application/json"
+            and request.body.strip()
+        ):
+            try:
+                data = json.loads(request.body)
+            except ValueError:
+                data = {}  # JSON معطوب: يتركه DRF يرد عليه 400 كما كان
+            if not isinstance(data, dict):
+                return JsonResponse(
+                    {"error": "invalid", "detail": "جسم الطلب كائن JSON"}, status=400
                 )
         return self.get_response(request)

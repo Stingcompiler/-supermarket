@@ -494,6 +494,8 @@ def _shift_preview(shift: Shift) -> dict:
         "refunds": total(CashKind.REFUND),
         "expenses": total(CashKind.EXPENSE),
         "withdrawals": total(CashKind.WITHDRAWAL),
+        # دفعات الموردين النقدية تخرج من الدرج؛ بلا سطرها لا يُفسَّر النقد المتوقع (3-U1)
+        "supplier_payments": total(CashKind.SUPPLIER_PAYMENT),
         "credit_sales": pay(PaymentMethod.CREDIT),
         "bank_pending": pay(PaymentMethod.BANK, bank_status=BankStatus.PENDING),
         "bank_confirmed": pay(PaymentMethod.BANK, bank_status=BankStatus.CONFIRMED),

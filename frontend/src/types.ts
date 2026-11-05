@@ -79,6 +79,7 @@ export interface ShiftPreview {
   refunds: number;
   expenses: number;
   withdrawals: number;
+  supplier_payments?: number;
   credit_sales: number;
   bank_pending: number;
   bank_confirmed: number;

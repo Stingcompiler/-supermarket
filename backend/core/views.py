@@ -14,6 +14,8 @@ from .version import SCHEMA_VERSION, app_version
 
 
 def _db_ok() -> bool:
+    if runtime.switching():  # الاتصال الآن ينشئ قاعدة فارغة في مكان المنحّاة (5-T1)
+        return False
     try:
         with connection.cursor() as cur:
             cur.execute("SELECT 1")

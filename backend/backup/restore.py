@@ -11,6 +11,7 @@ from __future__ import annotations
 import hashlib
 import io
 import json
+import logging
 import os
 import re
 import shutil
@@ -162,11 +163,19 @@ def extract(archive: Path, key: bytes, staging: Path) -> Extracted:
         raise CorruptArchiveError("تعذر فك الضغط") from exc
 
     staging = Path(staging)
-    if staging.exists():
-        shutil.rmtree(staging)
-    staging.mkdir(parents=True)
+    try:
+        if staging.exists():
+            shutil.rmtree(staging)
+        staging.mkdir(parents=True)
+    except OSError as exc:
+        raise BackupError(f"تعذّر تهيئة المجلد المرحلي للاستعادة: {exc.strerror or exc}") from exc
     try:
         return _extract_members(plain, manifest, staging)
+    except OSError as exc:  # القرص امتلأ أو انقطع أثناء الفك (5-T8): خطأ واضح لا 500
+        shutil.rmtree(staging, ignore_errors=True)
+        raise BackupError(
+            f"تعذّر فك النسخة إلى المجلد المرحلي: {exc.strerror or exc}؛ لم تُمس القاعدة"
+        ) from exc
     except BaseException:
         shutil.rmtree(staging, ignore_errors=True)  # لا يبقى فك جزئي لأرشيف مرفوض
         raise
@@ -247,6 +256,12 @@ def restore_to(
 
 
 IN_PROGRESS = ".restore-in-progress.json"
+STAGE_ASIDE, STAGE_PLACING, STAGE_DONE = "aside", "placing", "done"
+ASIDE_NAME = re.compile(r"^\.restore-previous-\d{8}-\d{6}$")
+# ترتيب الإرجاع من المجلد الجانبي: القاعدة آخراً، فما دامت غائبة فالاسترداد لم يكتمل ويُستأنف
+# في التشغيل التالي ما دامت العلامة (5-T3)
+RECOVER_ORDER = ("settings.json", "media", "store.db-shm", "store.db-wal", "store.db")
+log = logging.getLogger(__name__)
 
 
 def _no_copy(src, dst, *args, **kwargs):
@@ -254,60 +269,104 @@ def _no_copy(src, dst, *args, **kwargs):
     raise OSError(f"إعادة التسمية تعذّرت ولا نسخ أثناء الاستعادة: {src}")
 
 
-def _move_aside(src: Path, aside_dir: Path, name: str) -> Path | None:
-    """ينحّي ملفاً/مجلداً إلى المجلد الجانبي بإعادة التسمية وحدها (ذرّية، نفس القرص) ليُرجَع عند الفشل.
+def _rename_only(src: Path, dst: Path, label: str) -> None:
+    """نقل بإعادة التسمية وحدها (ذرّية، نفس القرص)؛ لا نسخ ثم حذف يتوقف في منتصفه (5-R1).
 
-    `shutil.move` وحده يلجأ، حين تتعذّر إعادة التسمية (Windows، ملف مفتوح داخل media/)، إلى النسخ
-    ثم الحذف ويتوقف في منتصفه فتبقى نسخة ناقصة (5-R1)؛ هنا يُمنع النسخ فيفشل قبل أي مساس بالأصل.
+    `shutil.move` يبقى (الاختبارات تحقن فشله)، وحين تتعذّر إعادة التسمية يجمع `copytree` رفض
+    كل ملف في رسالة بمساراتها كاملة (23 ك.ب لأربعين ملفاً)؛ للمالك سبب واحد قصير (5-S5، 5-T6).
     """
+    try:
+        shutil.move(str(src), str(dst), copy_function=_no_copy)
+    except shutil.Error as exc:
+        raise OSError(
+            f"تعذّرت إعادة تسمية {label} (ملف مفتوح أو قيد الاستعمال؟)؛ لا نسخ أثناء الاستعادة"
+        ) from exc
+
+
+def _move_aside(src: Path, aside_dir: Path, name: str) -> Path | None:
+    """ينحّي ملفاً/مجلداً إلى المجلد الجانبي ليُرجَع عند الفشل. None = لم يكن موجوداً."""
     if not src.exists():
         return None
     dest = aside_dir / name
-    try:
-        shutil.move(str(src), str(dest), copy_function=_no_copy)
-    except shutil.Error as exc:
-        # copytree يجمع رفض كل ملف في قائمة واحدة بمساراتها كاملة (23 ك.ب لأربعين ملفاً)؛
-        # للمالك سبب واحد قصير. ما أنشأه copytree من مجلدات فارغة في الجانبي يُزال مع الرجوع.
-        raise OSError(
-            f"تعذّرت إعادة تسمية {name} إلى المجلد الجانبي (ملف مفتوح أو قيد الاستعمال؟)؛ "
-            "لا نسخ أثناء الاستعادة"
-        ) from exc
+    _rename_only(src, dest, f"{name} إلى المجلد الجانبي")
     return dest
 
 
-ASIDE_NAME = re.compile(r"^\.restore-previous-\d{8}-\d{6}$")
-_RECOVER_ITEMS = (
-    ("store.db", "store.db"),
-    ("store.db-wal", "store.db-wal"),
-    ("store.db-shm", "store.db-shm"),
-    ("settings.json", "settings.json"),
-    ("media", "media"),
-)
+def _write_marker(data_dir: Path, aside_name: str, stamp: str, stage: str, had: list) -> None:
+    """`had`: ما كان للحالة السابقة من العناصر قبل التنحية؛ به يُعرف عند الاسترداد ما أُعيد
+    فعلاً (غاب من الجانبي وموجود في مكانه) مما وُضع من النسخة الجديدة ولا مقابل له (5-T4)."""
+    (data_dir / IN_PROGRESS).write_text(
+        json.dumps({"aside": aside_name, "started": stamp, "stage": stage, "had": had}),
+        encoding="utf-8",
+    )
 
 
-def _read_marker(marker: Path) -> tuple[Path | None, str]:
-    """(المجلد الجانبي إن كان اسمه بالصيغة المتوقعة، المرحلة). لا يُقبل اسم من خارج الصيغة (5-S3)."""
+def _unlink_marker(data_dir: Path) -> None:
+    """فشل حذف العلامة بعد اكتمال الاستعادة لا يُفشلها: التشغيل التالي يكمل التنظيف (5-T8)."""
+    try:
+        (data_dir / IN_PROGRESS).unlink(missing_ok=True)
+    except OSError as exc:
+        log.warning("restore marker could not be removed; next start cleans up: %s", exc)
+
+
+def _read_marker(marker: Path) -> tuple[Path | None, str | None, set | None]:
+    """(المجلد الجانبي إن كان اسمه بالصيغة المتوقعة، المرحلة أو None لعلامة قديمة بلا مرحلة،
+    عناصر الحالة السابقة أو None إن لم تُسجَّل). لا يُقبل اسم من خارج الصيغة (5-S3)."""
     try:
         data = json.loads(marker.read_text(encoding="utf-8"))
         name = data["aside"]
-        stage = data.get("stage", "aside")
+        stage = data.get("stage")
+        had = data.get("had")
     except (OSError, ValueError, KeyError, TypeError, RecursionError):
-        return None, "aside"
+        return None, None, None
     if not isinstance(name, str) or not ASIDE_NAME.match(name):
-        return None, "aside"
-    return marker.parent / name, stage if isinstance(stage, str) else "aside"
+        return None, None, None
+    if stage not in (STAGE_ASIDE, STAGE_PLACING, STAGE_DONE):
+        stage = None
+    if not isinstance(had, list) or not all(isinstance(h, str) for h in had):
+        had = None
+    return marker.parent / name, stage, set(had) if had is not None else None
 
 
-def _restore_item(src: Path, dst: Path, overwrite: bool) -> bool:
-    """يعيد عنصراً من الجانبي. إن كانت الوجهة موجودة: مجلد فارغ يُزال؛ غيره يُستبدل فقط إن
-    `overwrite` (المرحلة بعد الوضع: ما في مكانه من النسخة الجديدة)، وإلا يُتخطّى (5-S1)."""
+def _remove(path: Path) -> None:
+    if path.is_dir():
+        shutil.rmtree(path)
+    else:
+        path.unlink(missing_ok=True)
+
+
+def _db_files(live_db: Path) -> dict:
+    return {
+        "store.db": live_db,
+        "store.db-wal": Path(str(live_db) + "-wal"),
+        "store.db-shm": Path(str(live_db) + "-shm"),
+    }
+
+
+def _remove_foreign_db_files(live_db: Path, foreign: set) -> None:
+    """ما في مكان القاعدة وسجلها وليس القديمة: الجديدة، أو قاعدة فارغة أنشأها اتصال عرضي أثناء
+    النافذة (5-T1)، مع سجل WAL/SHM الذي لو بقي طُبِّق على القاعدة المُعادة. يُزال فقط ما ثبت أن
+    قديمه في الجانبي أو لم يكن له قديم؛ سجل لم يُنحَّ بعد هو سجل القاعدة القديمة بالتزاماته."""
+    files = _db_files(live_db)
+    for name in ("store.db-wal", "store.db-shm", "store.db"):
+        if name in foreign:
+            files[name].unlink(missing_ok=True)
+
+
+def _restore_item(src: Path, dst: Path, overwrite: bool, was_there: bool) -> bool:
+    """يعيد عنصراً من الجانبي. الوجهة الموجودة: مجلد فارغ يُزال (أُعيد إنشاؤه أثناء النافذة)؛
+    غيره يُستبدل إن `overwrite` (بعد مرحلة الوضع: ما في مكانه من النسخة الجديدة) وإلا يُتخطّى
+    (5-S1). عنصر غاب من الجانبي: إن كان للحالة السابقة (`was_there`) فقد أُعيد في محاولة سابقة
+    أو لم يُنحَّ أصلاً فيُترك (5-T3)؛ وإلا فما في مكانه من النسخة الجديدة يُزال (5-T4)."""
     if not src.exists():
+        if overwrite and not was_there and dst.exists():
+            _remove(dst)
         return True
     if dst.exists():
         if dst.is_dir() and not any(dst.iterdir()):
-            dst.rmdir()  # أُعيد إنشاؤه فارغاً أثناء النافذة (paths.media_dir())
+            dst.rmdir()
         elif overwrite:
-            shutil.rmtree(dst) if dst.is_dir() else dst.unlink()
+            _remove(dst)
         else:
             return False
     os.rename(src, dst)
@@ -315,51 +374,73 @@ def _restore_item(src: Path, dst: Path, overwrite: bool) -> bool:
 
 
 def recover_interrupted() -> str:
-    """عند التشغيل: إن قُتلت العملية أثناء التبديل، تُعاد الحالة السابقة من المجلد الجانبي.
+    """عند التشغيل: إن قُتلت العملية أثناء التبديل، تُستكمل الاستعادة أو تُعاد الحالة السابقة.
 
-    يعيد "clean" (لا أثر)، أو "rolled_back" (أُعيدت القاعدة وملفاتها كاملة)، أو
-    "rolled_back_partial" (أُعيدت القاعدة وتُخطّي ما وجهته موجودة؛ المجلد الجانبي يُبقى ولا يُحذف
-    منه شيء، 5-S1)، أو "kept_side_folder" (القاعدة في مكانها بعلامة بلا مرحلة؛ لا يُلمس شيء).
-    العلامة بمرحلة "placing" تعني أن القاعدة الجديدة وُضعت أو كانت توضع: الاستعادة لم تكتمل
-    فتعود الحالة السابقة كاملة ويعيد المالك الاستعادة (5-S5).
-    يرفع BackupError ويُبقي العلامة إن غابت القاعدة ولا جانبي يُعيدها (5-S2): لا تشغيل على فراغ.
+    العلامة تحمل المرحلة: "aside" (التنحية) أو "placing" (الوضع) → الاستعادة لم تكتمل فتعود
+    الحالة السابقة كاملة (قاعدة وإعدادات ووسائط) ويعيد المالك الاستعادة؛ "done" → اكتملت وبقي
+    التنظيف (5-T2). ما في مكان القاعدة وقديمتها في الجانبي (أو لم تكن) ليس القديمة: الجديدة أو
+    قاعدة فارغة أنشأها اتصال عرضي (5-T1). الإرجاع يضع القاعدة آخراً، والعلامة تبقى حتى يكتمل،
+    فالتشغيل التالي يستأنف ما توقف (5-T3). علامة قديمة بلا مرحلة والقاعدة في مكانها: لا يُلمس شيء.
+
+    يعيد "clean"، "completed"، "rolled_back"، "rolled_back_partial" (تُخطّي ما وجهته موجودة؛
+    الجانبي يُبقى ولا يُحذف منه شيء، 5-S1) أو "kept_side_folder". يرفع BackupError ويُبقي العلامة
+    إن لم تعد القاعدة (5-S2): لا تشغيل على فراغ.
     """
     data_dir = paths.data_dir()
     marker = data_dir / IN_PROGRESS
+    # فك مرحلي قُطع قبل أي مساس بالحي (لا علامة بعد): بقية عابرة تُزال دائماً
+    shutil.rmtree(data_dir / ".restore-staging", ignore_errors=True)
     if not marker.is_file():
         return "clean"
-    aside, stage = _read_marker(marker)
+    aside, stage, had = _read_marker(marker)
     live_db = paths.db_path()
-    shutil.rmtree(data_dir / ".restore-staging", ignore_errors=True)
-    recoverable = aside is not None and aside.is_dir() and (aside / "store.db").is_file()
-    if recoverable and (stage == "placing" or not live_db.exists()):
-        placed = stage == "placing"
-        if placed:  # ما في مكانه من النسخة الجديدة يُزال مع سجلها قبل إعادة السابقة
-            for p in (Path(str(live_db) + "-wal"), Path(str(live_db) + "-shm"), live_db):
-                p.unlink(missing_ok=True)
-        skipped = [
-            name
-            for name, dst_name in _RECOVER_ITEMS
-            if not _restore_item(aside / name, data_dir / dst_name, overwrite=placed)
-        ]
-        if not live_db.exists():
-            raise BackupError(
-                "تعذّر استرداد قاعدة البيانات من استعادة مقطوعة؛ لا تستعمل التطبيق. "
-                f"الحالة السابقة في: {aside}"
-            )
-        if skipped:
-            marker.unlink(missing_ok=True)
-            return "rolled_back_partial"
-        shutil.rmtree(aside, ignore_errors=True)
+    if stage == STAGE_DONE:
+        if aside is not None:
+            shutil.rmtree(aside, ignore_errors=True)
+        _unlink_marker(data_dir)
+        return "completed"
+    if stage is None and live_db.exists():
         marker.unlink(missing_ok=True)
-        return "rolled_back"
-    if not live_db.exists():
+        return "kept_side_folder" if aside is not None and aside.exists() else "clean"
+    had_db = had is None or "store.db" in had
+    in_aside = (
+        {n for n in _db_files(live_db) if (aside / n).exists()}
+        if aside is not None and aside.is_dir()
+        else set()
+    )
+    has_old_db = "store.db" in in_aside
+    if had_db and not has_old_db and not live_db.exists():
         raise BackupError(
             "قاعدة البيانات غائبة بعد استعادة مقطوعة ولا أثر يُعيدها؛ لا تستعمل التطبيق. "
             f"استعد آخر نسخة أمان من: {paths.backups_dir()}"
         )
-    marker.unlink(missing_ok=True)
-    return "kept_side_folder" if aside is not None and aside.exists() else "clean"
+    # دخيل = قديمه في الجانبي، أو لم يكن للحالة السابقة أصلاً (العلامة تحكي)
+    foreign = in_aside | (
+        {n for n in _db_files(live_db) if n not in had} if had is not None else set()
+    )
+    _remove_foreign_db_files(live_db, foreign)
+    overwrite = stage == STAGE_PLACING
+    skipped = []
+    if aside is not None and aside.is_dir():
+        skipped = [
+            name
+            for name in RECOVER_ORDER
+            if not _restore_item(
+                aside / name, data_dir / name, overwrite, was_there=had is None or name in had
+            )
+        ]
+    if had_db and not live_db.exists():
+        raise BackupError(
+            "تعذّر استرداد قاعدة البيانات من استعادة مقطوعة؛ لا تستعمل التطبيق. "
+            f"الحالة السابقة في: {aside}"
+        )
+    leftovers = aside is not None and aside.is_dir() and any(aside.iterdir())
+    _unlink_marker(data_dir)
+    if skipped or leftovers:
+        return "rolled_back_partial"
+    if aside is not None:
+        shutil.rmtree(aside, ignore_errors=True)
+    return "rolled_back"
 
 
 def restore_live(archive: Path, key: bytes, performed_by=None):
@@ -369,12 +450,20 @@ def restore_live(archive: Path, key: bytes, performed_by=None):
     مساس بالحي) → إيقاف الكتابة وإغلاق الاتصالات → نسخة أمان مُتحقَّق منها → تنحية الحالة
     الحالية جانباً (إعادة تسمية) → وضع الجديدة → RestoreEvent. أي فشل بعد إيقاف الكتابة يُعيد
     القاعدة والإعدادات والوسائط السابقة ويستأنف الكتابة. بعد النجاح يجب إعادة التشغيل (run_id جديد).
+    أثناء النافذة لا يفتح أي طلب اتصالاً بالقاعدة (`runtime.switching`)، وإلا أنشأ قاعدة فارغة
+    في مكان المنحّاة (5-T1).
     """
     from django.db import connections
 
+    from backend.accounts.models import User
+
     from .models import RestoreEvent
 
-    data_dir = paths.data_dir()
+    try:
+        data_dir = paths.data_dir()
+        backups_dir = paths.backups_dir()
+    except OSError as exc:  # قرص للقراءة فقط أو ممتلئ: خطأ واضح لا 500 (5-T8)
+        raise BackupError(f"تعذّر تهيئة مجلدات الاستعادة: {exc.strerror or exc}") from exc
     manifest = inspect(archive)
     _check_schema(manifest)
     check_space(data_dir, manifest)
@@ -382,7 +471,7 @@ def restore_live(archive: Path, key: bytes, performed_by=None):
     ex = extract(archive, key, staging)  # يفشل هنا قبل أي مساس بالقاعدة الحية
 
     stamp = timezone.now().strftime("%Y%m%d-%H%M%S")
-    safety = paths.backups_dir() / f"safety-before-restore-{stamp}.db"
+    safety = backups_dir / f"safety-before-restore-{stamp}.db"
     aside = data_dir / f".restore-previous-{stamp}"
     previous_run = runtime.RUN_ID
     live_db = paths.db_path()
@@ -400,13 +489,23 @@ def restore_live(archive: Path, key: bytes, performed_by=None):
 
     media_target = data_dir / "media"  # دون إنشاء تلقائي؛ paths.media_dir() ينشئ المجلد
     moved: dict[str, Path | None] = {}  # المفتاح موجود = نُحّي بنجاح (القيمة None = لم يكن موجوداً)
-    placed = False  # القاعدة الجديدة وُضعت في مكان الحية
+    had = [
+        name
+        for name, path in (
+            ("store.db", live_db),
+            ("store.db-wal", wal_shm[0]),
+            ("store.db-shm", wal_shm[1]),
+            ("settings.json", data_dir / "settings.json"),
+            ("media", media_target),
+        )
+        if path.exists()
+    ]
+    had_db = "store.db" in had
+    runtime.begin_switch()
     try:
         aside.mkdir(parents=True, exist_ok=True)
-        # علامة «استعادة جارية»: لو قُتلت العملية بين التنحية والوضع أعاد التشغيل التالي المنحّاة
-        (data_dir / IN_PROGRESS).write_text(
-            json.dumps({"aside": aside.name, "started": stamp}), encoding="utf-8"
-        )
+        # علامة «استعادة جارية» بمرحلتها: لو قُتلت العملية أعاد التشغيل التالي الحالة السابقة
+        _write_marker(data_dir, aside.name, stamp, STAGE_ASIDE, had)
         # القاعدة السابقة تُنحّى مع ملفي WAL وSHM لا يُحذفان: قد يحويان التزامات لم تُنقل بعد
         # (اتصال في خيط آخر)، ويعودون معاً عند الرجوع. الجديدة لا تجد سجلاً قديماً يُطبَّق عليها.
         moved["db"] = _move_aside(live_db, aside, "store.db")
@@ -414,14 +513,11 @@ def restore_live(archive: Path, key: bytes, performed_by=None):
         moved["shm"] = _move_aside(wal_shm[1], aside, "store.db-shm")
         moved["settings"] = _move_aside(data_dir / "settings.json", aside, "settings.json")
         moved["media"] = _move_aside(media_target, aside, "media")
-        # المرحلة «الوضع» في العلامة قبل وضع القاعدة: قتل من هنا حتى اكتمال التنظيف يُرجَع عنه
-        # كاملاً عند التشغيل التالي (ما وُضع من النسخة الجديدة يُزال وتعود السابقة) (5-S5)
-        (data_dir / IN_PROGRESS).write_text(
-            json.dumps({"aside": aside.name, "started": stamp, "stage": "placing"}),
-            encoding="utf-8",
-        )
+        # مرحلة «الوضع» قبل وضع القاعدة: قتل من هنا حتى مرحلة «تم» يُرجَع عنه كاملاً (5-S5)
+        _write_marker(data_dir, aside.name, stamp, STAGE_PLACING, had)
+        # القديمة وسجلها كلها في الجانبي الآن: ما في مكانها قاعدة فارغة وسجلها من اتصال عرضي (5-T1)
+        _remove_foreign_db_files(live_db, set(_db_files(live_db)))
         os.replace(ex.db_path, live_db)
-        placed = True
         if ex.settings_path:
             os.replace(ex.settings_path, data_dir / "settings.json")
         if ex.media_dir:
@@ -429,8 +525,13 @@ def restore_live(archive: Path, key: bytes, performed_by=None):
                 # أُعيد إنشاؤه فارغاً أثناء النافذة (paths.media_dir() من طلب للشعار)؛ لولا
                 # إزالته لانتقلت الوسائط الجديدة إلى media/media/
                 media_target.rmdir()  # غير فارغ → OSError → رجوع كامل
-            shutil.move(str(ex.media_dir), str(media_target), copy_function=_no_copy)
-    except Exception as exc:
+            _rename_only(ex.media_dir, media_target, "الوسائط الجديدة إلى مكانها")
+        # مرحلة «تم» قبل التنظيف: قتل أثناء حذف الجانبي لا يعود إلى قاعدة قديمة ناقصة (5-T2)
+        _write_marker(data_dir, aside.name, stamp, STAGE_DONE, had)
+    except BaseException as exc:
+        if not isinstance(exc, Exception):
+            runtime.end_switch()
+            raise  # قتل حقيقي (KeyboardInterrupt/SystemExit): العلامة تحكي للتشغيل التالي
         # رجوع كامل، خطوة خطوة ولا تُسقط خطوةٌ فاشلة ما بعدها (5-N1): لا يُمس إلا ما تحرّك فعلاً.
         # ما لم يُنحَّ (فشلت تنحيته أو لم نصل إليه) هو الأصل في مكانه، وWAL/SHM الحية معه.
         problems: list[str] = []
@@ -441,34 +542,35 @@ def restore_live(archive: Path, key: bytes, performed_by=None):
             except Exception as err:  # noqa: BLE001
                 problems.append(str(err))
 
-        if placed:  # الجديدة وُضعت: تُزال مع أي سجل WAL/SHM أنشأته
-            for leftover in wal_shm:
-                step(lambda p=leftover: p.unlink(missing_ok=True))
-            step(lambda: live_db.unlink(missing_ok=True))
-        for name, src in (("media", media_target), ("settings", data_dir / "settings.json")):
+        # ما نُحّي (أو لم يكن موجوداً) فما في مكانه الآن ليس القديم — الجديدة أو قاعدة فارغة
+        # أنشأها اتصال عرضي (5-T1) — فيُزال قبل إعادته. سجل لم تُدرَك تنحيته هو سجل القديمة.
+        foreign = {
+            n
+            for n, key in (("store.db", "db"), ("store.db-wal", "wal"), ("store.db-shm", "shm"))
+            if key in moved
+        }
+        step(lambda: _remove_foreign_db_files(live_db, foreign))
+        for name, src in (("settings", data_dir / "settings.json"), ("media", media_target)):
             if name not in moved:
                 continue
-            if src.is_dir():
-                step(lambda s=src: shutil.rmtree(s))
-            elif src.exists():
-                step(lambda s=src: s.unlink())
+            if src.exists():
+                step(lambda s=src: _remove(s))
             if moved[name]:
-                step(
-                    lambda n=name, s=src: shutil.move(str(moved[n]), str(s), copy_function=_no_copy)
-                )
-        for name, dst in (("db", live_db), ("wal", wal_shm[0]), ("shm", wal_shm[1])):
-            if moved.get(name):
-                step(
-                    lambda n=name, d=dst: shutil.move(str(moved[n]), str(d), copy_function=_no_copy)
-                )
-        if not live_db.exists() and safety.exists():
+                step(lambda n=name, s=src: _rename_only(moved[n], s, f"{n} إلى مكانه"))
+        for name, dst in (("shm", wal_shm[1]), ("wal", wal_shm[0]), ("db", live_db)):
+            if moved.get(name):  # القاعدة آخراً: ما دامت غائبة فالرجوع لم يكتمل ويُستأنف
+                step(lambda n=name, d=dst: _rename_only(moved[n], d, f"{n} إلى مكانه"))
+        if had_db and not live_db.exists() and safety.exists():
             step(lambda: shutil.copyfile(safety, live_db))
         shutil.rmtree(staging, ignore_errors=True)
         if not problems:
             shutil.rmtree(aside, ignore_errors=True)  # وإلا يُبقى: قد يحوي ما تعذّرت إعادته
-        if live_db.exists():
-            (data_dir / IN_PROGRESS).unlink(missing_ok=True)
+        if live_db.exists() or not had_db:
+            _unlink_marker(data_dir)
+            runtime.end_switch()
             runtime.resume_writes()
+        else:
+            runtime.end_switch()
         if problems:
             raise BackupError(
                 f"فشلت الاستعادة وأُعيدت الحالة السابقة: {exc}؛ "
@@ -477,8 +579,15 @@ def restore_live(archive: Path, key: bytes, performed_by=None):
         raise BackupError(f"فشلت الاستعادة وأُعيدت الحالة السابقة: {exc}") from exc
     shutil.rmtree(staging, ignore_errors=True)
     shutil.rmtree(aside, ignore_errors=True)
-    (data_dir / IN_PROGRESS).unlink(missing_ok=True)
+    if aside.exists():
+        # بقية لم تُحذف (ملف مفتوح): العلامة بمرحلة «تم» تبقى فيكمل التشغيل التالي التنظيف
+        log.warning("side folder could not be removed fully; next start cleans up: %s", aside)
+    else:
+        _unlink_marker(data_dir)
+    runtime.end_switch()
     connections.close_all()
+    if performed_by is not None and not User.objects.filter(pk=performed_by.pk).exists():
+        performed_by = None  # المنفّذ من القاعدة السابقة وليس في المستعادة (5-T5)
     event = RestoreEvent.objects.create(
         backup_id=manifest.backup_id,
         source_path=str(archive),

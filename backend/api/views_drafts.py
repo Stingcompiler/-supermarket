@@ -6,7 +6,7 @@
 import datetime as dt
 
 from django.db import transaction
-from django.db.models import Max
+from django.db.models import Max, Sum
 from django.utils import timezone
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -23,6 +23,7 @@ from backend.inventory.models import (
 )
 from backend.parties.models import Supplier
 from backend.purchases.models import Purchase, PurchaseLine, PurchaseReturn, PurchaseReturnLine
+from backend.services import posting
 
 from . import permissions as P
 from .audit import record
@@ -283,10 +284,20 @@ class PurchaseReturnsView(APIView):
                 if qty == 0 or qty > pl.qty_milli:
                     transaction.set_rollback(True)
                     return _invalid("كمية المرتجع بين 1 والكمية المستلمة")
+                if not pl.product.is_weighed and (qty * pl.unit_factor_milli // 1000) % 1000:
+                    transaction.set_rollback(True)
+                    return _invalid(f"{pl.product.name_ar}: كمية صحيحة فقط")
                 PurchaseReturnLine.objects.create(
                     purchase_return=r, purchase_line=pl, qty_milli=qty
                 )
-                total += line_total(qty, pl.unit_cost)
+                already = (
+                    PurchaseReturnLine.objects.filter(
+                        purchase_line=pl, purchase_return__status="posted"
+                    ).aggregate(s=Sum("qty_milli"))["s"]
+                    or 0
+                )
+                # القيمة كما سيحسبها الاعتماد (تراكمية من إجمالي البند، 3-T2)؛ الاعتماد يعيد حسابها
+                total += posting.purchase_return_amount(pl, already, qty)
             if not lines:
                 transaction.set_rollback(True)
                 return _invalid("أضف بنداً")

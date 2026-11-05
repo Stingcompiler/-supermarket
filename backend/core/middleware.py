@@ -54,6 +54,15 @@ class WriteGateMiddleware:
         self.get_response = get_response
 
     def __call__(self, request):
+        if runtime.switching() and not request.path.startswith("/health"):
+            # تبديل القاعدة جارٍ: أي طلب يفتح اتصالاً ينشئ قاعدة فارغة في مكان المنحّاة (5-T1)
+            return JsonResponse(
+                {
+                    "error": "restore_in_progress",
+                    "detail": "الاستعادة جارية؛ أعد المحاولة بعد لحظات.",
+                },
+                status=503,
+            )
         if request.method not in SAFE_METHODS and not runtime.accepting_writes():
             return JsonResponse(
                 {"error": "shutting_down", "detail": "التطبيق قيد الإغلاق؛ لم يُنفَّذ الطلب."},

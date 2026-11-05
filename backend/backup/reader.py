@@ -101,6 +101,7 @@ def newer_imports(manifest: Manifest) -> list[dict]:
         try:
             theirs = (int(data.get("last_sequence", 0)), str(data.get("created_at", "")))
             theirs[1].encode("utf-8")
+            other_id.encode("utf-8")  # حرف بديل في المعرّف يفشل عند ترميز الرد أيضاً (5-T7)
         except (TypeError, ValueError, OverflowError):  # UnicodeEncodeError من ValueError
             continue
         if theirs > mine:

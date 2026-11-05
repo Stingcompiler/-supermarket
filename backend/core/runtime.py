@@ -39,6 +39,28 @@ def accepting_writes() -> bool:
     return _accepting_writes
 
 
+# ---------- تبديل القاعدة (الاستعادة): لا اتصال بالقاعدة من أي طلب أثناء النافذة ----------
+
+_switching = False
+
+
+def begin_switch() -> None:
+    """بين تنحية القاعدة الحية ووضع الجديدة: أي اتصال ORM ينشئ قاعدة فارغة في مكانها (5-T1)."""
+    global _switching
+    with _lock:
+        _switching = True
+
+
+def end_switch() -> None:
+    global _switching
+    with _lock:
+        _switching = False
+
+
+def switching() -> bool:
+    return _switching
+
+
 # ---------- الوضع: متجر أو قراءة نسخة (وضع المدير) ----------
 
 STORE = "store"

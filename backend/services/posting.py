@@ -54,7 +54,13 @@ from backend.ledger.models import (
 )
 from backend.ledger.position import compute_position
 from backend.parties.models import Customer, Supplier
-from backend.purchases.models import Purchase, PurchaseReturn, PurchaseReturnLine, SupplierPayment
+from backend.purchases.models import (
+    Purchase,
+    PurchaseLine,
+    PurchaseReturn,
+    PurchaseReturnLine,
+    SupplierPayment,
+)
 from backend.sales.models import (
     BankStatus,
     PaymentMethod,
@@ -1161,6 +1167,19 @@ def post_purchase(actor: User, purchase_id, idempotency_key: str, now=None) -> P
     return run_idempotent(idempotency_key, "post_purchase", payload, do)
 
 
+def purchase_return_amount(pl: PurchaseLine, already_milli: int, qty_milli: int) -> int:
+    """قيمة مرتجع شراء تراكمية من إجمالي بند الشراء: قيمة كل ما رُدّ حتى الآن ناقص ما سبق رده،
+    فمجموع المرتجعات المتتالية يساوي إجمالي البند بالضبط ولا يصير المورد مديناً (3-T2، كما في
+    مرتجع البيع 3-N3). لا تُخزَّن قيمة لكل مرتجع: الفرق التراكمي يُعاد حسابه من الكميات نفسها.
+    """
+    total = pl.total or line_total(pl.qty_milli, pl.unit_cost)
+
+    def cumulative(q: int) -> int:
+        return round_to_pound(Decimal(total) * q / pl.qty_milli)
+
+    return cumulative(already_milli + qty_milli) - cumulative(already_milli)
+
+
 def post_purchase_return(actor: User, return_id, idempotency_key: str, now=None) -> PostResult:
     """اعتماد مرتجع شراء: الكمية تخرج بتكلفة استلامها، وقيد سالب على المورد."""
     _require_perm(actor, "purchase.manage", "اعتماد مرتجع شراء")
@@ -1185,6 +1204,7 @@ def post_purchase_return(actor: User, return_id, idempotency_key: str, now=None)
         for rl in lines:
             wanted[rl.purchase_line_id] = wanted.get(rl.purchase_line_id, 0) + rl.qty_milli
         total = 0
+        priced: set = set()
         for rl in lines:
             pl = rl.purchase_line
             already = (
@@ -1200,6 +1220,11 @@ def post_purchase_return(actor: User, return_id, idempotency_key: str, now=None)
                 )
             factor = pl.unit_factor_milli
             base_qty = rl.qty_milli * factor // MILLI
+            if not pl.product.is_weighed and base_qty % MILLI:  # جزء من عبوة لصنف بالقطعة (3-T3)
+                raise InvalidDocument(f"{pl.product.name_ar}: كمية صحيحة فقط")
+            if pl.id not in priced:  # قيمة البند مرة واحدة لمجموع كمياته في هذا المرتجع
+                total += purchase_return_amount(pl, already, wanted[pl.id])
+                priced.add(pl.id)
             cost_milli = costing.purchase_unit_cost_milli(pl.unit_cost, factor)
             bal = _balance(pl.product)
             try:
@@ -1226,7 +1251,6 @@ def post_purchase_return(actor: User, return_id, idempotency_key: str, now=None)
                 document_id=ret.id,
                 created_by=actor,
             )
-            total += line_total(rl.qty_milli, pl.unit_cost)
         ret.number = next_number("PRT")
         ret.status = DocumentStatus.POSTED
         ret.sequence = next_sequence()

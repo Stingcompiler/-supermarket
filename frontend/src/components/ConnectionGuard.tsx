@@ -1,12 +1,14 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { get } from "../http";
+import { get, RESTART_REQUIRED_EVENT } from "../http";
 import { t } from "../i18n";
 import { Button } from "./Button";
 import { PosterBackground } from "./ui";
 
-/** يكتشف انقطاع الخادم المحلي ويغطي الشاشة؛ لا يُعلن نجاح أي عملية غير مؤكدة. */
+/** يكتشف انقطاع الخادم المحلي ويغطي الشاشة؛ لا يُعلن نجاح أي عملية غير مؤكدة. ويغطيها كذلك حين
+ * يطلب الخادم إعادة التشغيل بعد استعادة لم يكتمل الرجوع عنها (N-025): لا عملية قبل ذلك. */
 export function ConnectionGuard({ children }: { children: ReactNode }) {
   const [down, setDown] = useState<string | null>(null);
+  const [restart, setRestart] = useState(false);
   const [note, setNote] = useState<string | null>(null);
   const failures = useRef(0);
 
@@ -26,6 +28,20 @@ export function ConnectionGuard({ children }: { children: ReactNode }) {
     return () => clearInterval(timer);
   }, [check]);
 
+  useEffect(() => {
+    const onRestart = () => setRestart(true);
+    window.addEventListener(RESTART_REQUIRED_EVENT, onRestart);
+    return () => window.removeEventListener(RESTART_REQUIRED_EVENT, onRestart);
+  }, []);
+
+  if (restart) {
+    return (
+      <PosterBackground>
+        <h1 className="poster-title">{t("restart.title")}</h1>
+        <p className="poster-sub">{t("restart.body")}</p>
+      </PosterBackground>
+    );
+  }
   if (!down) return <>{children}</>;
   const copy = async () => {
     const report = JSON.stringify(

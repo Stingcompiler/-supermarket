@@ -1,5 +1,7 @@
 /** طلبات API العامة: CSRF، مفتاح التكرار، مهلة، وأخطاء موحدة. لا نجاح يُفترض. */
 
+export const RESTART_REQUIRED_EVENT = "raf:restart-required";
+
 export class HttpError extends Error {
   constructor(
     message: string,
@@ -56,6 +58,10 @@ export async function http<T>(path: string, opts: Opts = {}): Promise<T> {
   const body = (await resp.json().catch(() => ({}))) as Record<string, unknown>;
   if (!resp.ok) {
     const detail = typeof body.detail === "string" ? body.detail : firstFieldError(body);
+    if (resp.status === 503 && body.error === "restart_required") {
+      // رجوع ناقص بعد استعادة فاشلة: كل الشاشات تُغطّى برسالة «أعد التشغيل» (ConnectionGuard)
+      window.dispatchEvent(new CustomEvent(RESTART_REQUIRED_EVENT));
+    }
     throw new HttpError(detail || `HTTP ${resp.status}`, resp.status, body);
   }
   return body as T;

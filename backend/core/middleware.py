@@ -55,9 +55,10 @@ class WriteGateMiddleware:
         self.get_response = get_response
 
     def __call__(self, request):
-        if runtime.restart_required() and not request.path.startswith("/health"):
+        if runtime.restart_required() and request.path.startswith("/api/"):
             # رجوع ناقص بعد استعادة فاشلة (5-U1): جزء من الحالة السابقة في المجلد الجانبي والعلامة
-            # باقية؛ التشغيل التالي يستكمل الرجوع، ولا شيء قبله
+            # باقية؛ التشغيل التالي يستكمل الرجوع، ولا شيء قبله. الصفحة وملفاتها تُخدم (لا اتصال
+            # بالقاعدة) لتعرض الواجهة رسالة «أعد التشغيل» بعد إعادة تحميلها (N-025)
             return JsonResponse(
                 {
                     "error": "restart_required",

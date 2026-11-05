@@ -158,6 +158,11 @@ def shutdown(server: LocalServer | None, lock: InstanceLock) -> None:
 
 
 def _checkpoint_database() -> None:
+    if runtime.switching() or runtime.restart_required():
+        # استعادة لم تكتمل: ما في مكان القاعدة قد يكون نسخة الأمان بجوار سجل WAL القاعدة القديمة،
+        # ونقطة الحفظ تدمج ذلك السجل فيها فيضيع من القديمة. لا اتصال؛ التشغيل التالي يستكمل (5-V1)
+        log.warning("restore not finished; WAL checkpoint skipped on shutdown")
+        return
     try:
         from django.db import connection, connections
 

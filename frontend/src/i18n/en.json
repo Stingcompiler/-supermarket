@@ -20,6 +20,8 @@
   "offline.copied": "Report copied.",
   "offline.copyFailed": "Could not copy; the report is shown below.",
   "offline.restarted": "The local server restarted. Reload the page.",
+  "restart.title": "Restart the app",
+  "restart.body": "The restore failed and the previous state was not fully put back. Close the app and open it again to finish automatically; nothing is recorded until then.",
   "print.title": "Test receipt",
   "print.printer": "Printer",
   "print.noPrinters": "No printer is configured on this computer.",

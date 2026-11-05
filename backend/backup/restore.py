@@ -12,9 +12,11 @@ import hashlib
 import io
 import json
 import os
+import re
 import shutil
 import tarfile
 import zipfile
+import zlib
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 
@@ -46,21 +48,52 @@ class Extracted:
     media_dir: Path | None
 
 
+# ما يرفعه zipfile عند تلف بنية الأرشيف (تلف الفلاشة الواقعي): CRC، علامة تشفير، طريقة ضغط غير
+# مدعومة، deflate معطوب، نهاية مبتورة. كلها «ملف تالف» لا 500 (5-S4).
+_ZIP_ERRORS = (
+    zipfile.BadZipFile,
+    zipfile.LargeZipFile,
+    RuntimeError,
+    NotImplementedError,
+    zlib.error,
+    EOFError,
+    OSError,
+    ValueError,
+)
+
+
 def _open_zip(archive: Path) -> zipfile.ZipFile:
     try:
         zf = zipfile.ZipFile(archive)
-    except (zipfile.BadZipFile, OSError, ValueError) as exc:  # ValueError: NUL في المسار
+    except _ZIP_ERRORS as exc:  # ValueError: NUL في المسار
         raise CorruptArchiveError("الملف ليس نسخة رفّ صالحة") from exc
-    names = sorted(zf.namelist())
-    if names != ["manifest.json", "payload.bin"]:
+    try:
+        names = sorted(zf.namelist())
+        if names != ["manifest.json", "payload.bin"]:
+            raise CorruptArchiveError("محتوى الأرشيف غير متوقع")
+        for name in names:
+            info = zf.getinfo(name)
+            if info.flag_bits & 0x1 or info.compress_type not in (
+                zipfile.ZIP_STORED,
+                zipfile.ZIP_DEFLATED,
+            ):
+                raise CorruptArchiveError("بنية الأرشيف تالفة")
+    except BaseException:
         zf.close()
-        raise CorruptArchiveError("محتوى الأرشيف غير متوقع")
+        raise
     return zf
+
+
+def _read_member(zf: zipfile.ZipFile, name: str) -> bytes:
+    try:
+        return zf.read(name)
+    except _ZIP_ERRORS as exc:
+        raise CorruptArchiveError("الملف تالف؛ تعذرت قراءته") from exc
 
 
 def inspect(archive: Path) -> Manifest:
     with _open_zip(archive) as zf:
-        manifest = Manifest.from_json(zf.read("manifest.json"))
+        manifest = Manifest.from_json(_read_member(zf, "manifest.json"))
         info = zf.getinfo("payload.bin")
         if info.file_size != manifest.payload_size:
             raise CorruptArchiveError("حجم الحمولة لا يطابق manifest")
@@ -117,7 +150,7 @@ def _safe_member(member: tarfile.TarInfo) -> str:
 def extract(archive: Path, key: bytes, staging: Path) -> Extracted:
     manifest = inspect(archive)
     with _open_zip(archive) as zf:
-        ciphertext = zf.read("payload.bin")
+        ciphertext = _read_member(zf, "payload.bin")
     if hashlib.sha256(ciphertext).hexdigest() != manifest.payload_sha256:
         raise CorruptArchiveError("بصمة الحمولة لا تطابق؛ الملف تالف")
     compressed = crypto.decrypt(key, bytes.fromhex(manifest.nonce), ciphertext, manifest.aad())
@@ -230,45 +263,101 @@ def _move_aside(src: Path, aside_dir: Path, name: str) -> Path | None:
     if not src.exists():
         return None
     dest = aside_dir / name
-    shutil.move(str(src), str(dest), copy_function=_no_copy)
+    try:
+        shutil.move(str(src), str(dest), copy_function=_no_copy)
+    except shutil.Error as exc:
+        # copytree يجمع رفض كل ملف في قائمة واحدة بمساراتها كاملة (23 ك.ب لأربعين ملفاً)؛
+        # للمالك سبب واحد قصير. ما أنشأه copytree من مجلدات فارغة في الجانبي يُزال مع الرجوع.
+        raise OSError(
+            f"تعذّرت إعادة تسمية {name} إلى المجلد الجانبي (ملف مفتوح أو قيد الاستعمال؟)؛ "
+            "لا نسخ أثناء الاستعادة"
+        ) from exc
     return dest
 
 
-def recover_interrupted() -> str:
-    """عند التشغيل: إن قُتلت العملية بين تنحية القاعدة ووضع الجديدة، تُعاد المنحّاة من المجلد الجانبي.
+ASIDE_NAME = re.compile(r"^\.restore-previous-\d{8}-\d{6}$")
+_RECOVER_ITEMS = (
+    ("store.db", "store.db"),
+    ("store.db-wal", "store.db-wal"),
+    ("store.db-shm", "store.db-shm"),
+    ("settings.json", "settings.json"),
+    ("media", "media"),
+)
 
-    يعيد "clean" (لا أثر)، أو "rolled_back" (القاعدة كانت غائبة فأُعيدت مع ملفاتها)، أو
-    "kept_side_folder" (القاعدة في مكانها؛ المجلد الجانبي يُبقى للمراجعة ولا يُلمس شيء).
+
+def _read_marker(marker: Path) -> tuple[Path | None, str]:
+    """(المجلد الجانبي إن كان اسمه بالصيغة المتوقعة، المرحلة). لا يُقبل اسم من خارج الصيغة (5-S3)."""
+    try:
+        data = json.loads(marker.read_text(encoding="utf-8"))
+        name = data["aside"]
+        stage = data.get("stage", "aside")
+    except (OSError, ValueError, KeyError, TypeError, RecursionError):
+        return None, "aside"
+    if not isinstance(name, str) or not ASIDE_NAME.match(name):
+        return None, "aside"
+    return marker.parent / name, stage if isinstance(stage, str) else "aside"
+
+
+def _restore_item(src: Path, dst: Path, overwrite: bool) -> bool:
+    """يعيد عنصراً من الجانبي. إن كانت الوجهة موجودة: مجلد فارغ يُزال؛ غيره يُستبدل فقط إن
+    `overwrite` (المرحلة بعد الوضع: ما في مكانه من النسخة الجديدة)، وإلا يُتخطّى (5-S1)."""
+    if not src.exists():
+        return True
+    if dst.exists():
+        if dst.is_dir() and not any(dst.iterdir()):
+            dst.rmdir()  # أُعيد إنشاؤه فارغاً أثناء النافذة (paths.media_dir())
+        elif overwrite:
+            shutil.rmtree(dst) if dst.is_dir() else dst.unlink()
+        else:
+            return False
+    os.rename(src, dst)
+    return True
+
+
+def recover_interrupted() -> str:
+    """عند التشغيل: إن قُتلت العملية أثناء التبديل، تُعاد الحالة السابقة من المجلد الجانبي.
+
+    يعيد "clean" (لا أثر)، أو "rolled_back" (أُعيدت القاعدة وملفاتها كاملة)، أو
+    "rolled_back_partial" (أُعيدت القاعدة وتُخطّي ما وجهته موجودة؛ المجلد الجانبي يُبقى ولا يُحذف
+    منه شيء، 5-S1)، أو "kept_side_folder" (القاعدة في مكانها بعلامة بلا مرحلة؛ لا يُلمس شيء).
+    العلامة بمرحلة "placing" تعني أن القاعدة الجديدة وُضعت أو كانت توضع: الاستعادة لم تكتمل
+    فتعود الحالة السابقة كاملة ويعيد المالك الاستعادة (5-S5).
+    يرفع BackupError ويُبقي العلامة إن غابت القاعدة ولا جانبي يُعيدها (5-S2): لا تشغيل على فراغ.
     """
     data_dir = paths.data_dir()
     marker = data_dir / IN_PROGRESS
     if not marker.is_file():
         return "clean"
-    try:
-        aside = data_dir / Path(json.loads(marker.read_text(encoding="utf-8"))["aside"]).name
-    except (OSError, ValueError, KeyError, TypeError):
-        aside = None
+    aside, stage = _read_marker(marker)
     live_db = paths.db_path()
     shutil.rmtree(data_dir / ".restore-staging", ignore_errors=True)
-    if (
-        aside is not None
-        and aside.is_dir()
-        and not live_db.exists()
-        and (aside / "store.db").is_file()
-    ):
-        for name, dst in (
-            ("store.db", live_db),
-            ("store.db-wal", Path(str(live_db) + "-wal")),
-            ("store.db-shm", Path(str(live_db) + "-shm")),
-            ("settings.json", data_dir / "settings.json"),
-            ("media", data_dir / "media"),
-        ):
-            src = aside / name
-            if src.exists() and not dst.exists():
-                os.rename(src, dst)
+    recoverable = aside is not None and aside.is_dir() and (aside / "store.db").is_file()
+    if recoverable and (stage == "placing" or not live_db.exists()):
+        placed = stage == "placing"
+        if placed:  # ما في مكانه من النسخة الجديدة يُزال مع سجلها قبل إعادة السابقة
+            for p in (Path(str(live_db) + "-wal"), Path(str(live_db) + "-shm"), live_db):
+                p.unlink(missing_ok=True)
+        skipped = [
+            name
+            for name, dst_name in _RECOVER_ITEMS
+            if not _restore_item(aside / name, data_dir / dst_name, overwrite=placed)
+        ]
+        if not live_db.exists():
+            raise BackupError(
+                "تعذّر استرداد قاعدة البيانات من استعادة مقطوعة؛ لا تستعمل التطبيق. "
+                f"الحالة السابقة في: {aside}"
+            )
+        if skipped:
+            marker.unlink(missing_ok=True)
+            return "rolled_back_partial"
         shutil.rmtree(aside, ignore_errors=True)
         marker.unlink(missing_ok=True)
         return "rolled_back"
+    if not live_db.exists():
+        raise BackupError(
+            "قاعدة البيانات غائبة بعد استعادة مقطوعة ولا أثر يُعيدها؛ لا تستعمل التطبيق. "
+            f"استعد آخر نسخة أمان من: {paths.backups_dir()}"
+        )
     marker.unlink(missing_ok=True)
     return "kept_side_folder" if aside is not None and aside.exists() else "clean"
 
@@ -325,11 +414,21 @@ def restore_live(archive: Path, key: bytes, performed_by=None):
         moved["shm"] = _move_aside(wal_shm[1], aside, "store.db-shm")
         moved["settings"] = _move_aside(data_dir / "settings.json", aside, "settings.json")
         moved["media"] = _move_aside(media_target, aside, "media")
+        # المرحلة «الوضع» في العلامة قبل وضع القاعدة: قتل من هنا حتى اكتمال التنظيف يُرجَع عنه
+        # كاملاً عند التشغيل التالي (ما وُضع من النسخة الجديدة يُزال وتعود السابقة) (5-S5)
+        (data_dir / IN_PROGRESS).write_text(
+            json.dumps({"aside": aside.name, "started": stamp, "stage": "placing"}),
+            encoding="utf-8",
+        )
         os.replace(ex.db_path, live_db)
         placed = True
         if ex.settings_path:
             os.replace(ex.settings_path, data_dir / "settings.json")
         if ex.media_dir:
+            if media_target.is_dir():
+                # أُعيد إنشاؤه فارغاً أثناء النافذة (paths.media_dir() من طلب للشعار)؛ لولا
+                # إزالته لانتقلت الوسائط الجديدة إلى media/media/
+                media_target.rmdir()  # غير فارغ → OSError → رجوع كامل
             shutil.move(str(ex.media_dir), str(media_target), copy_function=_no_copy)
     except Exception as exc:
         # رجوع كامل، خطوة خطوة ولا تُسقط خطوةٌ فاشلة ما بعدها (5-N1): لا يُمس إلا ما تحرّك فعلاً.

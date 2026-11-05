@@ -93,16 +93,25 @@ def migrate_with_safety(migrate=None, app_version: str = "") -> dict:
     from backend.backup.snapshot import snapshot_database
 
     migrate = migrate or (lambda: call_command("migrate", interactive=False, verbosity=0))
-    try:
-        # استعادة قُطعت بين تنحية القاعدة ووضع الجديدة: تُعاد المنحّاة قبل أي ترحيل
-        from backend.backup.restore import recover_interrupted
+    # استعادة قُطعت أثناء التبديل: تُعاد الحالة السابقة قبل أي ترحيل. فشل الاسترداد يوقف
+    # التشغيل برسالة ولا يُبتلع: وإلا غابت القاعدة فأُنشئت فارغة كتثبيت جديد (5-S2).
+    from backend.backup.restore import IN_PROGRESS, recover_interrupted
 
+    try:
         outcome = recover_interrupted()
-        if outcome != "clean":
-            log.warning("interrupted restore found at startup: %s", outcome)
-    except Exception:  # noqa: BLE001
+    except Exception as exc:
         log.exception("recovery of an interrupted restore failed")
+        raise UpgradeError(
+            f"استعادة مقطوعة لم يُستكمل استردادها؛ لا تستعمل التطبيق قبل إصلاحها: {exc}"
+        ) from exc
+    if outcome != "clean":
+        log.warning("interrupted restore found at startup: %s", outcome)
     db = paths.db_path()
+    if (paths.data_dir() / IN_PROGRESS).exists() and not db.exists():
+        raise UpgradeError(
+            "استعادة مقطوعة وقاعدة البيانات غائبة؛ لا تستعمل التطبيق. "
+            f"استعد آخر نسخة أمان من: {paths.backups_dir()}"
+        )
     pending = pending_migrations()
     if not pending:
         return {"result": "up_to_date", "pending": []}

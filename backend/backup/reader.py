@@ -96,9 +96,12 @@ def newer_imports(manifest: Manifest) -> list[dict]:
             continue  # علامة معطوبة أو النسخة نفسها
         if data.get("store_id") and data["store_id"] != manifest.store_id:
             continue
+        # Infinity/NaN/1e400 يقبلها json.loads ويفشل int() بـOverflowError أو ValueError؛ حرف
+        # بديل منفرد يمر عبر json ويفشل عند ترميز الرد. علامة كهذه تُهمل لا تُسقط الطلب (5-S5).
         try:
             theirs = (int(data.get("last_sequence", 0)), str(data.get("created_at", "")))
-        except (TypeError, ValueError):
+            theirs[1].encode("utf-8")
+        except (TypeError, ValueError, OverflowError):  # UnicodeEncodeError من ValueError
             continue
         if theirs > mine:
             found.append(

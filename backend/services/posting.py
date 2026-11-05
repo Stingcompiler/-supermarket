@@ -11,7 +11,7 @@ import datetime as dt
 from dataclasses import dataclass, field
 from decimal import Decimal
 
-from django.db.models import Sum
+from django.db.models import Q, Sum
 from django.utils import timezone
 
 from backend.accounts.models import RoleCode, User
@@ -966,7 +966,13 @@ def reverse_sale(actor: User, sale_id, reason: str, idempotency_key: str, shift_
                     )
                 orig.status = DocumentStatus.REVERSED
                 orig.save(update_fields=["status"])
-            if entry.allocations.exclude(receipt__source_id=sale.id).exists():
+            # سند لاحق ما زال حياً على القيد يمنع العكس؛ سند عُكس (تخصيصاه موجب وسالب) لا يمنعه،
+            # وسند الرصيد الذي أنشأته الفاتورة نفسها (وعكسه) خارج الحساب (4-S2)
+            own = Q(receipt__source_type="sale", receipt__source_id=sale.id) | Q(
+                receipt__reversal_of__source_type="sale", receipt__reversal_of__source_id=sale.id
+            )
+            foreign = entry.allocations.exclude(own).aggregate(s=Sum("amount"))["s"] or 0
+            if foreign != 0:
                 raise InvalidDocument("الفاتورة سُدِّد جزء منها بسند تحصيل لاحق؛ اعكس السند أولاً")
             ReceivableEntry.objects.create(
                 customer=sale.customer,
@@ -1603,7 +1609,11 @@ def waive_debt(
         )
         remaining = amount
         for entry_id, alloc_amount in manual_allocations or []:
-            entry = ReceivableEntry.objects.get(pk=entry_id, customer=customer)
+            entry = ReceivableEntry.objects.filter(pk=entry_id, customer=customer).first()
+            if entry is None:
+                raise InvalidDocument("القيد المطلوب تخصيصه غير موجود لهذا العميل")
+            if _is_reversed(entry):  # وإلا أُطفئ قيد يصفّيه عكسه فصار الدين سالباً (4-S1)
+                raise InvalidDocument("لا تخصيص على قيد معكوس")
             allocation.allocate_to_entry(receipt, entry, alloc_amount, next_sequence)
             remaining -= alloc_amount
         if remaining < 0:

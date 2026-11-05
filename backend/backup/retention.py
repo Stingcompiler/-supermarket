@@ -22,6 +22,7 @@ from django.utils import timezone
 from .errors import CorruptArchiveError
 from .manifest import Manifest
 from .models import BackupArtifact
+from .restore import _ZIP_ERRORS
 
 log = logging.getLogger(__name__)
 
@@ -100,7 +101,7 @@ def verify_archive(path: Path, expected_sha256: str) -> bool:
                 for chunk in iter(lambda: fh.read(1024 * 1024), b""):
                     h.update(chunk)
         return h.hexdigest() == expected_sha256
-    except (OSError, zipfile.BadZipFile, KeyError, CorruptArchiveError):
+    except (*_ZIP_ERRORS, KeyError, CorruptArchiveError):  # تلف بنية ZIP بكل صوره (5-S4)
         return False
 
 

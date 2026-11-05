@@ -423,7 +423,8 @@ class CustomerReceiptsView(APIView):
             manual_allocations=manual,
         )
         return Response(
-            {"id": str(res.document_id), "replayed": res.replayed, **res.result}, status=201
+            {"id": str(res.document_id), "replayed": res.replayed, **res.result},
+            status=200 if res.replayed else 201,
         )
 
 

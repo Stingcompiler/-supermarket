@@ -257,7 +257,9 @@ class SoundLevelView(APIView):
             s.volume = v
             changes["volume"] = v
         if "muted" in request.data:
-            muted = bool(request.data.get("muted"))
+            muted = request.data.get("muted")
+            if not isinstance(muted, bool):  # «false» نصاً كان يكتم (bool لنص غير فارغ)
+                return Response({"error": "invalid", "detail": "الكتم قيمة منطقية"}, status=422)
             if muted and level in {Level.BLOCKING, Level.APPROVAL}:
                 return Response(
                     {"error": "invalid", "detail": "لا يُكتم صوت التنبيهات الحرجة"}, status=422

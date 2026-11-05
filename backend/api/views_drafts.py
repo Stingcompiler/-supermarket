@@ -262,6 +262,8 @@ class PurchaseReturnsView(APIView):
     permission_classes = [P.perm("purchase.manage")]
 
     def post(self, request):
+        if not isinstance(request.data, dict):  # جسم قائمة أو نص → 400 لا 500 (3-T4)
+            return Response({"error": "invalid", "detail": "طلب المرتجع كائن"}, status=400)
         purchase = Purchase.objects.get(pk=request.data.get("purchase_id"))
         if purchase.status != DocumentStatus.POSTED:
             return _invalid("المرتجع من فاتورة شراء معتمدة فقط")
@@ -269,6 +271,10 @@ class PurchaseReturnsView(APIView):
         if not reason:
             return _invalid("سبب المرتجع إلزامي")
         lines = request.data.get("lines") or []
+        if not isinstance(lines, list) or not all(isinstance(ln, dict) for ln in lines):
+            return Response(
+                {"error": "invalid", "detail": "بنود المرتجع قائمة من بنود"}, status=400
+            )
         with transaction.atomic():
             r = PurchaseReturn.objects.create(
                 purchase=purchase, reason=reason[:200], created_by=request.user

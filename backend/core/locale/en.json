@@ -164,6 +164,7 @@
   "القيمة بمتوسط التكلفة المرجّح الحالي؛ الرصيد السالب لا يُقيَّم.": "Value uses the current weighted average cost; negative stock is not valued.",
   "القيمة عدد صحيح غير صفري": "The value must be a non-zero whole number",
   "الكاشير يغلق ورديته هو فقط": "A cashier can only close their own shift",
+  "الكتم قيمة منطقية": "Mute must be true or false",
   "الكمية": "Quantity",
   "الكمية الافتتاحية": "Opening quantity",
   "الكمية عدد صحيح بوحدة الألف (سالب للنقص)": "Quantity must be a whole number in thousandths (negative for a shortage)",

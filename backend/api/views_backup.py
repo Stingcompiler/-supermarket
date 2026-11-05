@@ -242,6 +242,11 @@ def _summary(m, store: Store | None) -> dict:
     }
 
 
+def _flag(value) -> bool:
+    """موافقة صريحة فقط: true منطقياً أو "true"/"1" نصاً؛ "false" و"0" و"no" ليست موافقة."""
+    return value is True or (isinstance(value, str) and value.strip().lower() in ("true", "1"))
+
+
 def _no_store_or_owner(request) -> bool:
     store = Store.objects.first()
     if store is None or not store.setup_completed:
@@ -284,7 +289,7 @@ class RestoreView(APIView):
             store
             and store.setup_completed
             and not summary["same_store"]
-            and not request.data.get("allow_other_store")
+            and not _flag(request.data.get("allow_other_store"))
         ):
             return Response(
                 {"error": "other_store", "detail": "النسخة لمتجر مختلف", **summary}, status=409
@@ -327,7 +332,7 @@ class ReaderOpenView(APIView):
                 {"error": "incompatible", "detail": "النسخة من إصدار أحدث من التطبيق"}, status=422
             )
         newer = reader.newer_imports(m)
-        confirmed = str(request.data.get("confirm_older", "")).lower() in ("true", "1")
+        confirmed = _flag(request.data.get("confirm_older"))
         if newer and not confirmed:
             # أمر العمل 7.4: استيراد أقدم من الموجود يحذّر ويطلب تأكيداً
             return Response(

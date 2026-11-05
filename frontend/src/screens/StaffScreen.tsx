@@ -150,7 +150,8 @@ export function StaffScreen() {
                             <input
                               type="checkbox"
                               checked={value}
-                              disabled={!owner}
+                              // غير القابلة للتفويض لا تُمنح لدور (الخادم يرفض 422)؛ سحبها ممكن
+                              disabled={!owner || (!p.delegable && !value)}
                               aria-label={`${p.name_ar} — ${t(`role.${r}` as MessageKey)}`}
                               onChange={(e) => setRole(r, p.code, e.target.checked)}
                             />

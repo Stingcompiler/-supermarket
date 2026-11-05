@@ -282,10 +282,19 @@ def _rename_only(src: Path, dst: Path, label: str) -> None:
         raise OSError(f"تعذّرت إعادة تسمية {label}: الوجهة موجودة ولم تُزَل")
     try:
         shutil.move(str(src), str(dst), copy_function=_no_copy)
-    except shutil.Error as exc:
-        raise OSError(
-            f"تعذّرت إعادة تسمية {label} (ملف مفتوح أو قيد الاستعمال؟)؛ لا نسخ أثناء الاستعادة"
-        ) from exc
+    except (shutil.Error, OSError) as exc:
+        # لمجلد: يكون `copytree` قد أنشأ هيكل الوجهة فارغاً قبل أن يرفض النسخ؛ لو بقي لعدّه الاسترداد
+        # نسخة الوسائط القديمة فاستبدل به الحقيقية (التقطته المصفوفة، N-024)
+        try:
+            if dst.is_dir() and not any(p.is_file() for p in dst.rglob("*")):
+                shutil.rmtree(dst, ignore_errors=True)
+        except OSError:
+            pass
+        if isinstance(exc, shutil.Error):
+            raise OSError(
+                f"تعذّرت إعادة تسمية {label} (ملف مفتوح أو قيد الاستعمال؟)؛ لا نسخ أثناء الاستعادة"
+            ) from exc
+        raise
 
 
 def _move_aside(src: Path, aside_dir: Path, name: str) -> Path | None:
@@ -362,39 +371,53 @@ def record_pending_events() -> int:
     معرّف النسخة مع معرّف تشغيل الاستعادة يمنعان التكرار إن سُجِّل الحدث في العملية الأصلية وبقيت
     العلامة (ملف مفتوح) أو تعذّر حذفها.
     """
+    recorded, consumed = 0, 0
+    while _PENDING_EVENTS:
+        ev = _PENDING_EVENTS.pop(0)
+        consumed += 1
+        try:
+            recorded += _record_event(ev)
+        except Exception:  # noqa: BLE001 — علامة معطوبة (حرف بديل، مسار طويل) لا توقف التشغيل (5-V5)
+            log.exception("pending restore event could not be recorded; dropped")
+    if consumed:
+        _unlink_marker(paths.data_dir())  # علامة «تم» بقيت حتى هنا (5-V3)
+    return recorded
+
+
+def _record_event(ev: dict) -> int:
     from backend.accounts.models import User
 
     from .models import RestoreEvent
 
-    recorded = 0
-    while _PENDING_EVENTS:
-        ev = _PENDING_EVENTS.pop(0)
-        try:
-            backup_id = uuid.UUID(str(ev.get("backup_id")))
-        except ValueError:
-            log.warning("pending restore event with a bad backup_id ignored")
-            continue
-        previous_run = str(ev.get("previous_run_id") or "")[:32]
-        if RestoreEvent.objects.filter(backup_id=backup_id, previous_run_id=previous_run).exists():
-            continue
-        performer = ev.get("performed_by")
-        try:
-            if performer is not None and not User.objects.filter(pk=performer).exists():
-                performer = None  # المنفّذ من القاعدة السابقة وليس في المستعادة (5-T5)
-        except Exception:  # noqa: BLE001 — معرّف معطوب في العلامة
-            performer = None
-        safety = str(ev.get("safety_copy_path") or "")
-        RestoreEvent.objects.create(
-            backup_id=backup_id,
-            source_path=str(ev.get("source_path") or "")[:500],
-            performed_by_id=performer,
-            previous_run_id=previous_run,
-            safety_copy_path=safety if safety and Path(safety).exists() else "",
-            result="restored",
-            detail=f"{ev.get('detail') or ''}; recorded_at_next_start"[:500],
-        )
-        recorded += 1
-    return recorded
+    try:
+        backup_id = uuid.UUID(str(ev.get("backup_id")))
+    except ValueError:
+        log.warning("pending restore event with a bad backup_id ignored")
+        return 0
+    previous_run = str(ev.get("previous_run_id") or "")[:32]
+    if RestoreEvent.objects.filter(backup_id=backup_id, previous_run_id=previous_run).exists():
+        return 0
+    performer = ev.get("performed_by")
+    try:
+        if performer is not None and not User.objects.filter(pk=performer).exists():
+            performer = None  # المنفّذ من القاعدة السابقة وليس في المستعادة (5-T5)
+    except Exception:  # noqa: BLE001 — معرّف معطوب في العلامة
+        performer = None
+    safety = str(ev.get("safety_copy_path") or "")
+    try:
+        safety_ok = bool(safety) and Path(safety).exists()
+    except (OSError, ValueError):
+        safety_ok = False
+    RestoreEvent.objects.create(
+        backup_id=backup_id,
+        source_path=str(ev.get("source_path") or "")[:500],
+        performed_by_id=performer,
+        previous_run_id=previous_run,
+        safety_copy_path=safety if safety_ok else "",
+        result="restored",
+        detail=f"{ev.get('detail') or ''}; recorded_at_next_start"[:500],
+    )
+    return 1
 
 
 def _remove(path: Path) -> None:
@@ -417,9 +440,15 @@ def _remove_foreign_db_files(live_db: Path, foreign: set) -> None:
     النافذة (5-T1)، مع سجل WAL/SHM الذي لو بقي طُبِّق على القاعدة المُعادة. يُزال فقط ما ثبت أن
     قديمه في الجانبي أو لم يكن له قديم؛ سجل لم يُنحَّ بعد هو سجل القاعدة القديمة بالتزاماته."""
     files = _db_files(live_db)
+    first_error: OSError | None = None
     for name in ("store.db-wal", "store.db-shm", "store.db"):
         if name in foreign:
-            files[name].unlink(missing_ok=True)
+            try:
+                files[name].unlink(missing_ok=True)
+            except OSError as exc:  # ملف مقفول: يُزال ما أمكن ثم يُبلَّغ (الرجوع يتوقف بالمشكلة)
+                first_error = first_error or exc
+    if first_error is not None:
+        raise first_error
 
 
 def _restore_item(src: Path, dst: Path, overwrite: bool, was_there: bool) -> bool:
@@ -466,8 +495,11 @@ def recover_interrupted() -> str:
     if stage == STAGE_DONE:
         if aside is not None:
             shutil.rmtree(aside, ignore_errors=True)
-        _unlink_marker(data_dir)
-        if event is not None:  # قُتلت العملية بعد «تم» وقبل تسجيل الحدث (5-U2)
+        if event is None:
+            _unlink_marker(data_dir)
+        else:
+            # قُتلت العملية بعد «تم» وقبل تسجيل الحدث (5-U2): يُسجَّل بعد الترحيل، والعلامة تبقى
+            # حتى يُسجَّل فلا يضيع إن فشل الترحيل أو قُتل (5-V3)؛ المعرّفان يمنعان التكرار
             _PENDING_EVENTS.append(event)
         return "completed"
     if stage is None and live_db.exists():
@@ -575,7 +607,17 @@ def restore_live(archive: Path, key: bytes, performed_by=None):
         )
         if path.exists()
     ]
-    had_db = "store.db" in had
+    # بصمة ما سيُنحّى (الحجم والوقت): الرجوع يتحقق أن ما عاد هو هو؛ اتصال دخيل يفتح المسار أثناء
+    # النافذة قد يعيد ضبط سجل WAL في مكانه بلا أن يغيبه (5-V2)
+    signatures = {
+        name: (path.stat().st_size, path.stat().st_mtime_ns)
+        for name, path in (
+            ("store.db", live_db),
+            ("store.db-wal", wal_shm[0]),
+            ("settings.json", data_dir / "settings.json"),
+        )
+        if path.is_file()
+    }
     event_data = {  # يُسجَّل في التشغيل التالي إن قُتلت العملية بعد «تم» (5-U2)
         "backup_id": str(manifest.backup_id),
         "source_path": str(archive),
@@ -591,6 +633,10 @@ def restore_live(archive: Path, key: bytes, performed_by=None):
         _write_marker(data_dir, aside.name, stamp, STAGE_ASIDE, had)
         # القاعدة السابقة تُنحّى مع ملفي WAL وSHM لا يُحذفان: قد يحويان التزامات لم تُنقل بعد
         # (اتصال في خيط آخر)، ويعودون معاً عند الرجوع. الجديدة لا تجد سجلاً قديماً يُطبَّق عليها.
+        # اتصال دخيل يفتح المسار بين تنحية القاعدة وتنحية سجلها يرى قاعدة فارغة فيحذف SQLite سجلاً
+        # لا يطابقها (5-V2): يُكشف بفحص عودة كل ما كان للحالة السابقة فيتوقف الرجوع بدل إعلان
+        # النجاح، والالتزامات في نسخة الأمان. تنحية السجل قبل القاعدة كانت تمنعه أصلاً، لكن اختباراً
+        # قائماً (`tests/test_n025.py`) يثبت هذا الترتيب؛ تغييره بإذن المالك (N-024، DECISIONS).
         moved["db"] = _move_aside(live_db, aside, "store.db")
         moved["wal"] = _move_aside(wal_shm[0], aside, "store.db-wal")
         moved["shm"] = _move_aside(wal_shm[1], aside, "store.db-shm")
@@ -619,11 +665,13 @@ def restore_live(archive: Path, key: bytes, performed_by=None):
         # ما لم يُنحَّ (فشلت تنحيته أو لم نصل إليه) هو الأصل في مكانه، وWAL/SHM الحية معه.
         problems: list[str] = []
 
-        def step(fn) -> None:
+        def step(fn) -> bool:
             try:
                 fn()
+                return True
             except Exception as err:  # noqa: BLE001
                 problems.append(str(err))
+                return False
 
         # ما نُحّي (أو لم يكن موجوداً) فما في مكانه الآن ليس القديم — الجديدة أو قاعدة فارغة
         # أنشأها اتصال عرضي (5-T1) — فيُزال قبل إعادته. سجل لم تُدرَك تنحيته هو سجل القديمة.
@@ -640,13 +688,42 @@ def restore_live(archive: Path, key: bytes, performed_by=None):
                 step(lambda s=src: _remove(s))
             if moved[name]:
                 step(lambda n=name, s=src: _rename_only(moved[n], s, f"{n} إلى مكانه"))
-        for name, dst in (("shm", wal_shm[1]), ("wal", wal_shm[0]), ("db", live_db)):
-            if moved.get(name):  # القاعدة آخراً: ما دامت غائبة فالرجوع لم يكتمل ويُستأنف
-                step(lambda n=name, d=dst: _rename_only(moved[n], d, f"{n} إلى مكانه"))
-        if had_db and not live_db.exists() and safety.exists():
-            step(lambda: shutil.copyfile(safety, live_db))
+        # القاعدة أولاً ثم سجلها وفهرسه، ولا يعودان إلا وقاعدتهما في مكانها: سجل بجوار ما ليس
+        # قاعدته (نسخة أمان أو ملف دخيل) يُدمج فيه أو يُعاد ضبطه عند أول فتح فتضيع التزاماته
+        # (5-V1)؛ وإن لم تعد القاعدة بقي سجلها معها في الجانبي ولا تُوضع نسخة الأمان مكانها.
+        db_home = True  # القديمة في مكانها: لم تُنحَّ، أو عادت الآن
+        if moved.get("db"):
+            db_home = step(lambda: _rename_only(moved["db"], live_db, "db إلى مكانه"))
+        parked: list[str] = []
+        for name, path in (("wal", wal_shm[0]), ("shm", wal_shm[1])):
+            if db_home:
+                if moved.get(name):
+                    step(lambda n=name, p=path: _rename_only(moved[n], p, f"{n} إلى مكانه"))
+            elif moved.get(name) is None and path.exists():
+                # القاعدة في الجانبي وسجلها ما زال في مكانه: يُلحق بها هناك، وإلا أعاد أول فتح خارجي
+                # للمسار الغائب ضبطه أو دمجه في ملف ليس قاعدته (5-V1)؛ الاسترداد يعيدهما معاً
+                if step(lambda n=name, p=path: _rename_only(p, aside / p.name, f"{n} إلى الجانبي")):
+                    parked.append(path.name)
         shutil.rmtree(staging, ignore_errors=True)
-        if problems or (had_db and not live_db.exists()):
+        # كل ما كان للحالة السابقة يجب أن يكون في مكانه كما كان؛ ما غاب أو تغيّر (اتصال دخيل أعاد
+        # ضبط السجل أو حذفه، 5-V2) مشكلة: لا «أُعيدت الحالة السابقة» وصفوفها في نسخة الأمان
+        places = {
+            "store.db": live_db,
+            "store.db-wal": wal_shm[0],
+            "store.db-shm": wal_shm[1],
+            "settings.json": data_dir / "settings.json",
+            "media": media_target,
+        }
+        for n in had:
+            if n in parked:
+                continue
+            if not places[n].exists():
+                problems.append(f"{n} لم يُعَد إلى مكانه")
+            elif n in signatures and places[n].is_file():
+                st = places[n].stat()
+                if (st.st_size, st.st_mtime_ns) != signatures[n]:
+                    problems.append(f"{n} تغيّر أثناء الاستعادة")
+        if problems:
             # رجوع ناقص (5-U1): جزء من الحالة السابقة ما زال في الجانبي، أو ما في مكان القاعدة
             # ليس القديمة. لا «أُعيدت الحالة السابقة»: العلامة تبقى بمرحلتها، والنافذة مغلقة فلا
             # يُفتح اتصال على حالة مخلوطة أو قاعدة دخيلة، والكتابة موقوفة، وكل طلب يقول «أعد
@@ -654,12 +731,18 @@ def restore_live(archive: Path, key: bytes, performed_by=None):
             runtime.require_restart()
             raise BackupError(
                 f"فشلت الاستعادة: {exc}؛ وتعذّر جزء من إعادة الحالة السابقة: "
-                f"{'; '.join(problems) or 'قاعدة البيانات غائبة'}. "
+                f"{'; '.join(problems)}. "
                 "أغلق التطبيق وأعد تشغيله لتُستكمل إعادة الحالة السابقة آلياً؛ "
-                f"ما لم يُعَد بعدُ في: {aside}"
+                f"ما لم يُعَد بعدُ في: {aside}؛ ونسخة الأمان المأخوذة قبل الاستعادة: {safety}"
             ) from exc
         if not _unlink_marker(data_dir):
-            # علامة «وضع» مع كتابة مستأنفة تجعل التشغيل التالي يحذف سجل WAL الجديد على أنه دخيل
+            # علامة «وضع» مع كتابة مستأنفة تجعل التشغيل التالي يحذف سجل WAL الجديد على أنه دخيل.
+            # وإن كانت العلامة الباقية بمرحلة «تم» (كُتبت ثم فشل إغلاق الملف) سجّل التشغيل التالي
+            # استعادةً لم تحدث (5-V4): تُعاد كتابتها بمرحلة «وضع» بلا بيانات حدث ما أمكن.
+            try:
+                _write_marker(data_dir, aside.name, stamp, STAGE_PLACING, had)
+            except OSError as werr:
+                log.warning("stale restore marker could not be rewritten: %s", werr)
             runtime.require_restart()
             raise BackupError(
                 f"فشلت الاستعادة وأُعيدت الحالة السابقة: {exc}؛ لكن تعذّر حذف علامة الاستعادة. "

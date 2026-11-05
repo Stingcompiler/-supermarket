@@ -1174,19 +1174,22 @@ def purchase_line_base_qty(pl: PurchaseLine) -> int:
     return pl.qty_milli * pl.unit_factor_milli // MILLI
 
 
-def purchase_returned(pl: PurchaseLine) -> tuple[int, int]:
-    """ما رُدّ من البند في مرتجعات معتمدة: (بالوحدة الأساسية، بوحدة الشراء كما أُدخل أو اشتُق)."""
+def purchase_returned(pl: PurchaseLine) -> tuple[int, int, int]:
+    """ما رُدّ من البند في مرتجعات معتمدة: (بالوحدة الأساسية، بوحدة الشراء كما عُرض، وما قُيِّد
+    للمورد عنه بالجنيه)."""
     agg = PurchaseReturnLine.objects.filter(
         purchase_line=pl, purchase_return__status=DocumentStatus.POSTED
-    ).aggregate(b=Sum("base_qty_milli"), q=Sum("qty_milli"))
-    return agg["b"] or 0, agg["q"] or 0
+    ).aggregate(b=Sum("base_qty_milli"), q=Sum("qty_milli"), a=Sum("amount"))
+    return agg["b"] or 0, agg["q"] or 0, agg["a"] or 0
 
 
-def purchase_return_amount(pl: PurchaseLine, already_base: int, base_qty: int) -> int:
+def purchase_return_amount(
+    pl: PurchaseLine, already_base: int, base_qty: int, credited: int | None = None
+) -> int:
     """قيمة مرتجع شراء تراكمية من إجمالي بند الشراء بالوحدة الأساسية: قيمة كل ما رُدّ حتى الآن
-    ناقص ما سبق رده، فمجموع المرتجعات المتتالية يساوي إجمالي البند بالضبط ولا يصير المورد مديناً
-    (3-T2، كما في مرتجع البيع 3-N3). لا تُخزَّن قيمة لكل مرتجع: الفرق التراكمي يُعاد حسابه من
-    الكميات نفسها.
+    ناقص **ما قُيِّد للمورد فعلاً** عن المرتجعات السابقة، فمجموع المرتجعات المتتالية يساوي إجمالي
+    البند بالضبط ولا يصير المورد مديناً (3-T2، كما في مرتجع البيع 3-N3) ولو حُسب السابق بمقياس
+    آخر (مرتجعات قبل الترحيل بوحدة الشراء، 3-V1). لا تقل عن صفر: المرتجع لا يُدين المورد.
     """
     total = pl.total or line_total(pl.qty_milli, pl.unit_cost)
     full = purchase_line_base_qty(pl)
@@ -1194,17 +1197,23 @@ def purchase_return_amount(pl: PurchaseLine, already_base: int, base_qty: int) -
     def cumulative(q: int) -> int:
         return round_to_pound(Decimal(total) * q / full)
 
-    return cumulative(already_base + base_qty) - cumulative(already_base)
+    before = cumulative(already_base) if credited is None else credited
+    return max(cumulative(already_base + base_qty) - before, 0)
 
 
 def plan_purchase_return(lines) -> dict:
     """بنود مرتجع شراء بكمياتها الأساسية كما يفحصها الاعتماد (والمسودة تعرض بها):
-    {معرّف بند الشراء: (البند، ما رُدّ قبلُ بالأساسية، [(بند المرتجع، كميته الأساسية)]، المجموع)}.
+    {معرّف بند الشراء: (البند، ما رُدّ قبلُ بالأساسية، [(بند المرتجع، كميته الأساسية، كميته
+    المعروضة بوحدة الشراء)]، مجموع الأساسية، قيمة المرتجع لهذا البند بالجنيه)}.
 
-    - `base_qty_milli` (عبوة واحدة من كرتونة، 3-U2 كما في مرتجع البيع D-124) يُؤخذ كما هو.
-    - `qty_milli` بوحدة الشراء يُحوَّل بالمعامل مقرَّباً لأسفل؛ ومن يرد كل ما بقي بوحدة الشراء يرد
-      كل ما بقي بالأساسية، فلا تبقى بقية غرام لموزون معامله ليس من مضاعفات 1000 (3-U3).
+    - `base_qty_milli` (عبوة واحدة من كرتونة، 3-U2 كما في مرتجع البيع D-124) يُؤخذ كما هو، وما كُتب
+      معه بوحدة الشراء يُهمل ويُشتق للعرض (3-V3).
+    - `qty_milli` بوحدة الشراء يُحوَّل بالمعامل مقرَّباً لأسفل؛ ومن يرد كل ما بقي بوحدة الشراء
+      (وحدها، بلا كمية أساسية معها على البند نفسه) يرد كل ما بقي بالأساسية، فلا تبقى بقية غرام
+      لموزون معامله ليس من مضاعفات 1000 (3-U3). التعديل في حدود خطأ تقريب العرض (وحدة شراء)؛
+      الزائد عن المتبقي يُرفض ولا يُقصّ (3-V2).
     - البند المكرر في المرتجع يُجمع قبل مقارنته بالمتبقي (3-N2)؛ المتبقي والعبوة الكاملة بالأساسية.
+    - الكميات المعروضة بوحدة الشراء لا تتجاوز المشترى، وتبلغه حين يُستنفد البند (3-V3).
     """
     groups: dict = {}
     for rl in lines:
@@ -1212,19 +1221,22 @@ def plan_purchase_return(lines) -> dict:
     plan: dict = {}
     for pl_id, (pl, items) in groups.items():
         name = pl.product.name_ar
-        already_base, already_pu = purchase_returned(pl)
-        left = purchase_line_base_qty(pl) - already_base
+        factor = pl.unit_factor_milli
+        already_base, already_pu, credited = purchase_returned(pl)
+        full = purchase_line_base_qty(pl)
+        left = full - already_base
         bases: list = []
-        pu_total, last_pu = 0, None
+        pu_total, direct, last_pu = 0, 0, None
         for rl in items:
             if rl.base_qty_milli is not None:
                 if rl.base_qty_milli <= 0:
                     raise InvalidDocument(f"{name}: كمية المرتجع صفر")
-                bases.append([rl, rl.base_qty_milli])
+                bases.append([rl, rl.base_qty_milli, None])
+                direct += rl.base_qty_milli
             else:
                 if rl.qty_milli <= 0:
                     raise InvalidDocument(f"{name}: كمية المرتجع صفر")
-                bases.append([rl, rl.qty_milli * pl.unit_factor_milli // MILLI])
+                bases.append([rl, rl.qty_milli * factor // MILLI, rl.qty_milli])
                 pu_total += rl.qty_milli
                 last_pu = bases[-1]
         if pu_total:
@@ -1232,16 +1244,30 @@ def plan_purchase_return(lines) -> dict:
                 raise InvalidDocument(
                     f"{name}: كمية المرتجع تتجاوز المتبقي القابل للرد", available=left
                 )
-            if already_pu + pu_total == pl.qty_milli:  # كل ما بقي بوحدة الشراء = كل ما بقي
-                last_pu[1] += left - sum(b for _, b in bases)
-        total_base = sum(b for _, b in bases)
-        if total_base <= 0 or total_base > left or any(b <= 0 for _, b in bases):
+            if already_pu + pu_total == pl.qty_milli and not direct:  # كل ما بقي بوحدة الشراء
+                # الفرق عن المتبقي بالأساسية هو خطأ تقريب العرض (أقل من وحدة شراء)؛ أكبر منه
+                # ليس «كل ما بقي» بل زيادة تُرفض أدناه لا تُقصّ (3-V2)
+                adjust = left - sum(b for _, b, _q in bases)
+                if abs(adjust) <= factor:
+                    last_pu[1] += adjust
+        total_base = sum(b for _, b, _q in bases)
+        if total_base <= 0 or total_base > left or any(b <= 0 for _, b, _q in bases):
             raise InvalidDocument(
                 f"{name}: كمية المرتجع تتجاوز المتبقي القابل للرد", available=left
             )
-        if not pl.product.is_weighed and any(b % MILLI for _, b in bases):  # جزء من عبوة (3-T3)
+        if not pl.product.is_weighed and any(b % MILLI for _, b, _q in bases):  # جزء عبوة (3-T3)
             raise InvalidDocument(f"{name}: كمية صحيحة فقط")
-        plan[pl_id] = (pl, already_base, bases, total_base)
+        # العرض بوحدة الشراء: المشتق للمُدخَل بالأساسية، ومجموع المرتجع لا يتجاوز ما بقي بوحدة
+        # الشراء ويبلغه إن استُنفد البند
+        remaining_pu = pl.qty_milli - already_pu
+        for entry in bases:
+            if entry[2] is None:
+                entry[2] = entry[1] * MILLI // factor  # مقرَّب لأسفل كما في D-142
+        shown = sum(q for _, _b, q in bases)
+        if already_base + total_base == full or shown > remaining_pu:
+            bases[-1][2] = max(bases[-1][2] + remaining_pu - shown, 0)
+        amount = purchase_return_amount(pl, already_base, total_base, credited)
+        plan[pl_id] = (pl, already_base, bases, total_base, amount)
     return plan
 
 
@@ -1267,12 +1293,12 @@ def post_purchase_return(actor: User, return_id, idempotency_key: str, now=None)
         # الكميات كلها بالوحدة الأساسية (3-U2/3-U3)؛ البند المكرر مجموعٌ قبل مقارنته بالمتبقي (3-N2)
         plan = plan_purchase_return(lines)
         total = 0
-        for pl, already_base, bases, base_sum in plan.values():
-            total += purchase_return_amount(pl, already_base, base_sum)  # قيمة البند مرة واحدة
+        for pl, _already_base, bases, _base_sum, amount in plan.values():
+            total += amount  # قيمة البند مرة واحدة لمجموع كمياته في هذا المرتجع
             factor = pl.unit_factor_milli
             cost_milli = costing.purchase_unit_cost_milli(pl.unit_cost, factor)
             bal = _balance(pl.product)
-            for rl, base_qty in bases:
+            for i, (rl, base_qty, qty_shown) in enumerate(bases):
                 try:
                     new = costing.remove_at_cost(
                         costing.Balance(bal.qty_milli, bal.avg_cost_milli), base_qty, cost_milli
@@ -1297,11 +1323,11 @@ def post_purchase_return(actor: User, return_id, idempotency_key: str, now=None)
                     document_id=ret.id,
                     created_by=actor,
                 )
-                # ما اعتُمد يُحفظ بالأساسية (منه يُحسب المتبقي لاحقاً) وبوحدة الشراء للعرض
-                rl.base_qty_milli = base_qty
-                if not rl.qty_milli:
-                    rl.qty_milli = base_qty * MILLI // factor
-                rl.save(update_fields=["base_qty_milli", "qty_milli"])
+                # ما اعتُمد يُحفظ بالأساسية (منه يُحسب المتبقي لاحقاً) وبوحدة الشراء للعرض، وما
+                # قُيِّد للمورد عن البند على أول سطر له (منه يُحسب التالي تراكمياً، 3-V1)
+                rl.base_qty_milli, rl.qty_milli = base_qty, qty_shown
+                rl.amount = amount if i == 0 else 0
+                rl.save(update_fields=["base_qty_milli", "qty_milli", "amount"])
         ret.number = next_number("PRT")
         ret.status = DocumentStatus.POSTED
         ret.sequence = next_sequence()

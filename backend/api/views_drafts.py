@@ -270,10 +270,7 @@ def draft_return_total(r: PurchaseReturn) -> int:
         plan = posting.plan_purchase_return(r.lines.select_related("purchase_line__product"))
     except InvalidDocument:
         return 0
-    return sum(
-        posting.purchase_return_amount(pl, already, base_sum)
-        for pl, already, _bases, base_sum in plan.values()
-    )
+    return sum(amount for *_rest, amount in plan.values())
 
 
 class PurchaseReturnsView(APIView):

@@ -88,6 +88,9 @@ class PurchaseReturnLine(UUIDModel):
     # بالوحدة الأساسية (عبوة من كرتونة، غرام من شوال؛ 3-U2). None في المسودة = أُدخل بوحدة الشراء
     # ويُحسب عند الاعتماد؛ المعتمد يحمله دائماً ومنه يُحسب المتبقي القابل للرد.
     base_qty_milli = models.BigIntegerField(null=True, blank=True)
+    # ما قُيِّد للمورد عن هذا البند عند الاعتماد (قيمة البند المكرر في المرتجع على أول سطر له)؛
+    # منه يُحسب المرتجع التالي تراكمياً فلا يتجاوز المجموع إجمالي البند مهما كان مقياس السابق (3-V1)
+    amount = models.BigIntegerField(default=0)
 
     class Meta:
         db_table = "purchases_purchase_return_line"

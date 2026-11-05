@@ -374,3 +374,69 @@ def test_double_failure_in_restore_then_rollback_leaves_old_or_new_or_waits_for_
             if not startup.startswith("STOPPED"):
                 _assert_event_matches_final(final, case)
     assert cases >= total and halted > 0, (cases, halted)
+
+
+@pytest.mark.parametrize("wal", [False, True], ids=["plain", "wal"])
+def test_external_open_or_normal_close_after_every_halted_rollback_still_converges(
+    live_store, monkeypatch, wal
+):
+    """بعد كل توقف (رجوع ناقص) يفعل المالك ما تطلبه الرسالة: يغلق التطبيق إغلاقاً عادياً، أو يفتح
+    أداةٌ خارجية ما في مكان القاعدة؛ ثم التشغيل التالي ينتهي إلى الحالة السابقة كاملة بالتزاماتها
+    أو يتوقف والجانبي كامل (5-V1، N-024/N-025)."""
+    import sqlite3
+    from contextlib import contextmanager
+
+    from launcher import main as launcher
+
+    # (لا استيراد من tests.test_n025 هنا: يُعيد تنفيذ conftest فيغيّر مجلد البيانات أثناء الاختبار)
+    class _Lock:
+        def release(self):
+            pass
+
+    def _routed_checkpoint(mp, db: Path) -> list:
+        calls: list = []
+
+        @contextmanager
+        def cursor():
+            calls.append(db)
+            conn = sqlite3.connect(db, timeout=10)
+            conn.execute("PRAGMA journal_mode=WAL")
+            try:
+                yield conn
+            finally:
+                conn.close()
+
+        mp.setattr(connections["default"], "cursor", cursor)
+        mp.setattr(connections, "close_all", lambda: None)
+        return calls
+
+    data, archive, key = live_store["data"], live_store["archive"], live_store["key"]
+    pristine, old_rows = _prepare(data, wal)
+    inj = MultiInjector()
+    _install(monkeypatch, inj)
+    total = _count_ops(inj, data, pristine, archive, key)
+    halted = 0
+    for n in range(1, total + 1):
+        for m in range(n + 1, n + 60):
+            _reset(data, pristine)
+            case = f"fail@{n}+{m}/{total}"
+            result = _run(inj, archive, key, fail_set={n, m})
+            if inj.count < m:
+                break
+            if _assert_in_process(data, old_rows, result, case) != "halted":
+                continue
+            halted += 1
+            live = data / "store.db"
+            if halted % 2:  # إغلاق عادي للمشغّل (نقطة حفظ WAL إن لم تُتخطَّ)
+                with pytest.MonkeyPatch.context() as mp:
+                    calls = _routed_checkpoint(mp, live)
+                    launcher.shutdown(None, _Lock())
+                assert calls == [], case
+            elif live.exists():  # أداة خارجية تفتح ما في مكان القاعدة
+                conn = sqlite3.connect(live, timeout=10)
+                conn.execute("PRAGMA journal_mode=WAL")
+                conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+                conn.close()
+            startup, final = _startup(data, old_rows)
+            _assert_invariant(data, old_rows, startup, final, case)
+    assert halted > 0

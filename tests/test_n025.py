@@ -71,18 +71,26 @@ def test_normal_close_after_a_halted_rollback_keeps_the_committed_wal_rows(live_
     live = data / "store.db"
     wal = Path(str(live) + "-wal")
     assert wal.stat().st_size > 0
-    real_rename = os.rename
+    settings_path = data / "settings.json"
+    real_rename, real_replace = os.rename, os.replace
 
-    def fail_wal_aside_then_db_back(src, dst, *a, **kw):
-        # تنحية السجل تفشل (ملف مفتوح) فيبقى في مكانه، ثم تفشل إعادة القاعدة فتوضع نسخة الأمان
-        # بجوار سجل القديمة
-        if Path(src) == wal or Path(dst) == live:
-            raise PermissionError(errno.EACCES, "file in use")
+    # التهيئة بإذن المالك (DECISIONS ج، 2026-11-06): بعد D-145 يُنحّى السجل قبل القاعدة فلا يبقى
+    # بلا قاعدته؛ التوقف يُفتعل بفشل وضع الإعدادات ثم فشل إعادتها، والسجل القديم في مكانه مع قاعدته
+    def fail_placing_settings(src, dst, *a, **kw):
+        if Path(dst) == settings_path:
+            raise PermissionError(errno.EACCES, "settings.json locked")
+        return real_replace(src, dst, *a, **kw)
+
+    def fail_settings_back(src, dst, *a, **kw):
+        if Path(dst) == settings_path:
+            raise PermissionError(errno.EACCES, "settings.json still locked")
         return real_rename(src, dst, *a, **kw)
 
-    monkeypatch.setattr(restore.os, "rename", fail_wal_aside_then_db_back)
+    monkeypatch.setattr(restore.os, "replace", fail_placing_settings)
+    monkeypatch.setattr(restore.os, "rename", fail_settings_back)
     with pytest.raises(BackupError, match="أعد تشغيل"):
         restore.restore_live(live_store["archive"], live_store["key"])
+    monkeypatch.setattr(restore.os, "replace", real_replace)
     monkeypatch.setattr(restore.os, "rename", real_rename)
     assert runtime.restart_required()
     assert wal.stat().st_size > 0  # سجل القديمة بالتزاماته بجوار نسخة الأمان

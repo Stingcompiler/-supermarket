@@ -586,6 +586,10 @@ def restore_live(archive: Path, key: bytes, performed_by=None):
 
     runtime.stop_accepting_writes()
     connections.close_all()
+    # آخر تسلسل كما تراه القاعدة بالتزاماتها كلها: بعد رجوع كامل يجب أن يُقرأ هو نفسه، وإلا فاتصال
+    # من خيط آخر فتح القاعدة أثناء النافذة ويمسك فهرس سجل قديماً فتخفى الالتزامات الأخيرة على كل
+    # اتصال في هذه العملية حتى إعادة التشغيل (5-V2، D-145)
+    seq_before = read_last_sequence(live_db) if live_db.exists() else None
     try:
         if live_db.exists():
             snapshot_database(live_db, safety)  # تفحص سلامة نسخة الأمان قبل المتابعة
@@ -633,13 +637,12 @@ def restore_live(archive: Path, key: bytes, performed_by=None):
         _write_marker(data_dir, aside.name, stamp, STAGE_ASIDE, had)
         # القاعدة السابقة تُنحّى مع ملفي WAL وSHM لا يُحذفان: قد يحويان التزامات لم تُنقل بعد
         # (اتصال في خيط آخر)، ويعودون معاً عند الرجوع. الجديدة لا تجد سجلاً قديماً يُطبَّق عليها.
-        # اتصال دخيل يفتح المسار بين تنحية القاعدة وتنحية سجلها يرى قاعدة فارغة فيحذف SQLite سجلاً
-        # لا يطابقها (5-V2): يُكشف بفحص عودة كل ما كان للحالة السابقة فيتوقف الرجوع بدل إعلان
-        # النجاح، والالتزامات في نسخة الأمان. تنحية السجل قبل القاعدة كانت تمنعه أصلاً، لكن اختباراً
-        # قائماً (`tests/test_n025.py`) يثبت هذا الترتيب؛ تغييره بإذن المالك (N-024، DECISIONS).
-        moved["db"] = _move_aside(live_db, aside, "store.db")
+        # السجل وفهرسه قبل القاعدة (D-145): اتصال دخيل يفتح المسار بعد تنحية القاعدة وقبل سجلها
+        # يرى قاعدة فارغة فيحذف SQLite سجلاً لا يطابقها أو يعيد ضبطه (5-V2)؛ بعد تنحية السجل أولاً لا
+        # يجد ما يمسه، وما ينشئه في مكان القاعدة دخيل يُزال. وفحص البصمة بعد الرجوع يبقى دفاعاً ثانياً.
         moved["wal"] = _move_aside(wal_shm[0], aside, "store.db-wal")
         moved["shm"] = _move_aside(wal_shm[1], aside, "store.db-shm")
+        moved["db"] = _move_aside(live_db, aside, "store.db")
         moved["settings"] = _move_aside(data_dir / "settings.json", aside, "settings.json")
         moved["media"] = _move_aside(media_target, aside, "media")
         # مرحلة «الوضع» قبل وضع القاعدة: قتل من هنا حتى مرحلة «تم» يُرجَع عنه كاملاً (5-S5)
@@ -723,6 +726,17 @@ def restore_live(archive: Path, key: bytes, performed_by=None):
                 st = places[n].stat()
                 if (st.st_size, st.st_mtime_ns) != signatures[n]:
                     problems.append(f"{n} تغيّر أثناء الاستعادة")
+        if not problems and seq_before is not None and read_last_sequence(live_db) != seq_before:
+            problems.append(
+                "القاعدة لا تُظهر آخر التزاماتها (اتصال آخر فتحها أثناء الاستعادة ويمسكها)"
+            )
+            # الاتصال الماسك يحذف ملف السجل بمساره حين يُغلق (آخر اتصال في WAL): القاعدة وسجلها
+            # وفهرسها تُنقل إلى الجانبي فلا يجد في مكانها ما يمسه، ويعيدها التشغيل التالي معاً
+            for name, path in (("store.db-shm", wal_shm[1]), ("store.db-wal", wal_shm[0])):
+                if path.exists() and not (aside / name).exists():
+                    step(lambda n=name, p=path: _rename_only(p, aside / n, f"{n} إلى الجانبي"))
+            if live_db.exists() and not (aside / "store.db").exists():
+                step(lambda: _rename_only(live_db, aside / "store.db", "db إلى الجانبي"))
         if problems:
             # رجوع ناقص (5-U1): جزء من الحالة السابقة ما زال في الجانبي، أو ما في مكان القاعدة
             # ليس القديمة. لا «أُعيدت الحالة السابقة»: العلامة تبقى بمرحلتها، والنافذة مغلقة فلا

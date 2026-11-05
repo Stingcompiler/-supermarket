@@ -291,11 +291,9 @@ def test_halted_rollback_keeps_the_wal_with_its_database_in_the_side_folder(
 # ---------- 5-V2: اتصال دخيل أثناء التنحية ----------
 
 
-def test_stray_connection_that_deletes_the_wal_halts_the_rollback_instead_of_claiming_success(
-    live_store, monkeypatch
-):
-    """الترتيب القائم (القاعدة ثم سجلها) يتيح لاتصال دخيل حذف السجل؛ الرجوع يكشف غيابه ويتوقف
-    ويسمّي نسخة الأمان بدل «أُعيدت الحالة السابقة» مع صفوف ضائعة."""
+def test_stray_connection_after_the_database_moves_cannot_delete_its_wal(live_store, monkeypatch):
+    """(حُوِّل من كشف إلى منع بإذن المالك، DECISIONS ج 2026-11-06.) السجل يُنحّى قبل القاعدة (D-145)،
+    فاتصال دخيل يفتح المسار الغائب لا يجد سجلاً يحذفه؛ الرجوع يكتمل والصف الملتزم باقٍ."""
     data = live_store["data"]
     pristine, old_rows = _prepare(data, wal=True)
     _reset(data, pristine)
@@ -317,11 +315,11 @@ def test_stray_connection_that_deletes_the_wal_halts_the_rollback_instead_of_cla
 
     monkeypatch.setattr(restore.os, "rename", stray_after_db_moves)
     monkeypatch.setattr(restore.os, "replace", fail_placing_settings)
-    with pytest.raises(BackupError, match="نسخة الأمان") as exc:
+    with pytest.raises(BackupError, match="أُعيدت الحالة السابقة"):
         restore.restore_live(live_store["archive"], live_store["key"])
-    assert "store.db-wal لم يُعَد" in str(exc.value)
-    assert runtime.restart_required() and not runtime.accepting_writes()
-    assert (data / restore.IN_PROGRESS).exists()
+    assert runtime.accepting_writes() and not runtime.switching()
+    assert not (data / restore.IN_PROGRESS).exists()
+    assert _classify(data, old_rows) == "OLD"  # الصف الملتزم في السجل لم يمسه الاتصال الدخيل
 
 
 def test_rollback_that_cannot_put_every_moved_item_back_halts_instead_of_claiming_success(
@@ -441,8 +439,9 @@ def test_malformed_pending_event_does_not_stop_startup(live_store, event):
     assert _rows(data / "store.db") == LIVE_ROWS
 
 
-def test_stray_connection_that_resets_the_wal_in_place_halts_the_rollback(live_store, monkeypatch):
-    """اتصال دخيل يبقى مفتوحاً: السجل لا يغيب بل يُعاد ضبطه في مكانه؛ البصمة تكشفه فيتوقف الرجوع."""
+def test_stray_connection_that_stays_open_cannot_reset_the_wal(live_store, monkeypatch):
+    """(حُوِّل من كشف إلى منع بإذن المالك، DECISIONS ج 2026-11-06.) اتصال دخيل يبقى مفتوحاً على
+    قاعدة فارغة في مكان الغائبة: السجل في الجانبي لا يُمس، والقاعدة الفارغة دخيلة تُزال."""
     data = live_store["data"]
     pristine, old_rows = _prepare(data, wal=True)
     _reset(data, pristine)
@@ -466,39 +465,43 @@ def test_stray_connection_that_resets_the_wal_in_place_halts_the_rollback(live_s
     monkeypatch.setattr(restore.os, "rename", stray_holds_after_db_moves)
     monkeypatch.setattr(restore.os, "replace", fail_placing_settings)
     try:
-        with pytest.raises(BackupError, match="نسخة الأمان") as exc:
+        with pytest.raises(BackupError, match="أُعيدت الحالة السابقة"):
             restore.restore_live(live_store["archive"], live_store["key"])
     finally:
         for conn in held:
             conn.close()
-    assert "store.db-wal" in str(exc.value)
-    assert runtime.restart_required() and not runtime.accepting_writes()
+    assert runtime.accepting_writes() and not runtime.switching()
+    assert _classify(data, old_rows) == "OLD"
 
 
 def test_wal_left_in_place_when_its_database_cannot_return_is_parked_beside_it(
     live_store, monkeypatch
 ):
-    """تنحية السجل تفشل ثم تفشل إعادة القاعدة: السجل يُلحق بقاعدته في الجانبي، فلا يعيد فتح خارجي
-    للمسار الغائب ضبطه، ويعودان معاً في التشغيل التالي."""
+    """(التهيئة بإذن المالك، DECISIONS ج 2026-11-06.) وضع القاعدة الجديدة يفشل ثم تفشل إعادة
+    القديمة: سجلها يبقى معها في الجانبي، فلا يعيد فتح خارجي للمسار الغائب ضبطه، ويعودان معاً في
+    التشغيل التالي."""
     data = live_store["data"]
     pristine, old_rows = _prepare(data, wal=True)
     _reset(data, pristine)
     live = data / "store.db"
     wal = Path(str(live) + "-wal")
-    real_rename = os.rename
-    wal_failures = {"n": 0}
+    real_rename, real_replace = os.rename, os.replace
 
-    def fail_wal_aside_then_db_back(src, dst, *a, **kw):
-        if Path(src) == wal and wal_failures["n"] == 0:  # تنحية السجل تفشل مرة (ملف مفتوح لحظة)
-            wal_failures["n"] += 1
-            raise PermissionError(errno.EACCES, "file in use")
+    def fail_placing_db(src, dst, *a, **kw):
         if Path(dst) == live:
-            raise PermissionError(errno.EACCES, "file in use")
+            raise PermissionError(errno.EACCES, "store.db locked")
+        return real_replace(src, dst, *a, **kw)
+
+    def fail_db_back(src, dst, *a, **kw):
+        if Path(dst) == live:
+            raise PermissionError(errno.EACCES, "store.db still locked")
         return real_rename(src, dst, *a, **kw)
 
-    monkeypatch.setattr(restore.os, "rename", fail_wal_aside_then_db_back)
+    monkeypatch.setattr(restore.os, "replace", fail_placing_db)
+    monkeypatch.setattr(restore.os, "rename", fail_db_back)
     with pytest.raises(BackupError, match="أعد تشغيل"):
         restore.restore_live(live_store["archive"], live_store["key"])
+    monkeypatch.setattr(restore.os, "replace", real_replace)
     monkeypatch.setattr(restore.os, "rename", real_rename)
     aside = next(data.glob(".restore-previous-*"))
     assert (aside / "store.db").exists() and (aside / "store.db-wal").exists()
@@ -506,3 +509,58 @@ def test_wal_left_in_place_when_its_database_cannot_return_is_parked_beside_it(
     _external_open(live)  # أداة خارجية تفتح المسار الغائب
     assert _restart() == "up_to_date"
     assert _classify(data, old_rows) == "OLD"
+
+
+def test_stray_connection_holding_the_real_database_during_the_window_halts_the_rollback(
+    live_store, monkeypatch
+):
+    """اتصال من خيط آخر يفتح القاعدة الحقيقية بين تنحية سجلها وتنحيتها ويبقى مفتوحاً: يمسك فهرس
+    سجل جديداً فتخفى الالتزامات الأخيرة على كل اتصال في العملية ولو عادت الملفات كلها سليمة؛ آخر
+    تسلسل يكشفه فيتوقف الرجوع، وبعد إعادة التشغيل تعود كاملة."""
+    data = live_store["data"]
+    live = data / "store.db"
+    wal = Path(str(live) + "-wal")
+    conn = sqlite3.connect(live, isolation_level=None)
+    conn.execute("PRAGMA journal_mode=WAL")
+    conn.execute("PRAGMA wal_autocheckpoint=0")
+    conn.execute("INSERT INTO sales_sale VALUES ('d', 7)")
+    # التزام في السجل وحده (لم يُنقل إلى القاعدة)
+    conn.execute("UPDATE core_sequence SET last = 43 WHERE scope = 'global'")
+    pristine = data.parent / "pristine-seq"
+    shutil.copytree(data, pristine)
+    conn.close()
+    _reset(data, pristine)
+    old_rows = [("a", 4500), ("b", 1500), ("c", 999), ("d", 7)]
+    real_rename, real_replace = os.rename, os.replace
+    held: list = []
+
+    def stray_opens_the_real_db_after_its_wal_moves(src, dst, *a, **kw):
+        out = real_rename(src, dst, *a, **kw)
+        if Path(src) == wal:  # القاعدة ما زالت في مكانها بلا سجلها
+            c = sqlite3.connect(live)
+            c.execute("PRAGMA journal_mode=WAL")
+            c.execute("SELECT count(*) FROM sqlite_master").fetchall()
+            held.append(c)
+        return out
+
+    def fail_placing_settings(src, dst, *a, **kw):
+        if Path(dst) == data / "settings.json":
+            raise PermissionError(errno.EACCES, "settings.json locked")
+        return real_replace(src, dst, *a, **kw)
+
+    monkeypatch.setattr(restore.os, "rename", stray_opens_the_real_db_after_its_wal_moves)
+    monkeypatch.setattr(restore.os, "replace", fail_placing_settings)
+    try:
+        with pytest.raises(BackupError, match="آخر التزاماتها"):
+            restore.restore_live(live_store["archive"], live_store["key"])
+        assert runtime.restart_required() and not runtime.accepting_writes()
+    finally:
+        for c in held:
+            c.close()  # إعادة التشغيل تنهي الاتصال الدخيل
+    monkeypatch.setattr(restore.os, "rename", real_rename)
+    monkeypatch.setattr(restore.os, "replace", fail_placing_settings)
+    monkeypatch.undo()
+    monkeypatch.setenv("RAF_DATA_DIR", str(data))
+    assert _restart() == "up_to_date"
+    assert _classify(data, old_rows) == "OLD"
+    assert restore.read_last_sequence(live) == 43

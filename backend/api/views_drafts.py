@@ -6,7 +6,7 @@
 import datetime as dt
 
 from django.db import transaction
-from django.db.models import Max, Sum
+from django.db.models import Max
 from django.utils import timezone
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -24,6 +24,7 @@ from backend.inventory.models import (
 from backend.parties.models import Supplier
 from backend.purchases.models import Purchase, PurchaseLine, PurchaseReturn, PurchaseReturnLine
 from backend.services import posting
+from backend.services.exceptions import InvalidDocument
 
 from . import permissions as P
 from .audit import record
@@ -129,6 +130,12 @@ def purchase_json(p: Purchase, lines: bool = True) -> dict:
                 "qty_milli": ln.qty_milli,
                 "unit_cost": ln.unit_cost,
                 "total": ln.total,
+                # للمرتجع بالوحدة الأساسية (عبوة من كرتونة، 3-U2): الإجمالي والمردود بالأساسية
+                "unit_factor_milli": ln.unit_factor_milli,
+                "base_qty_milli": posting.purchase_line_base_qty(ln),
+                "returned_base_milli": posting.purchase_returned(ln)[0]
+                if p.status == DocumentStatus.POSTED
+                else 0,
             }
             for ln in p.lines.select_related("product__base_unit", "product_unit__unit")
         ]
@@ -257,25 +264,16 @@ class PurchaseDetailView(APIView):
 
 def draft_return_total(r: PurchaseReturn) -> int:
     """قيمة مسودة مرتجع الشراء كما سيحسبها الاعتماد الآن: البند المكرر يُجمع ويُسعَّر مرة، والسابق
-    هو المعتمد حتى هذه اللحظة (3-U4). الاعتماد يعيد الحساب ويُلزم بقيمته؛ هذا للعرض فقط."""
-    wanted: dict = {}
-    lines: dict = {}
-    for rl in r.lines.select_related("purchase_line__product"):
-        wanted[rl.purchase_line_id] = wanted.get(rl.purchase_line_id, 0) + rl.qty_milli
-        lines[rl.purchase_line_id] = rl.purchase_line
-    total = 0
-    for pl_id, qty in wanted.items():
-        pl = lines[pl_id]
-        already = (
-            PurchaseReturnLine.objects.filter(
-                purchase_line=pl, purchase_return__status="posted"
-            ).aggregate(s=Sum("qty_milli"))["s"]
-            or 0
-        )
-        if already + qty > pl.qty_milli:
-            continue  # تجاوز المتبقي: الاعتماد سيرفضه؛ لا قيمة تُعرض لهذا البند
-        total += posting.purchase_return_amount(pl, already, qty)
-    return total
+    هو المعتمد حتى هذه اللحظة (3-U4)، والكميات بالوحدة الأساسية (3-U2). الاعتماد يعيد الحساب
+    ويُلزم بقيمته؛ هذا للعرض فقط. مسودة سيرفضها الاعتماد (تجاوز المتبقي) تُعرض بصفر."""
+    try:
+        plan = posting.plan_purchase_return(r.lines.select_related("purchase_line__product"))
+    except InvalidDocument:
+        return 0
+    return sum(
+        posting.purchase_return_amount(pl, already, base_sum)
+        for pl, already, _bases, base_sum in plan.values()
+    )
 
 
 class PurchaseReturnsView(APIView):
@@ -307,23 +305,32 @@ class PurchaseReturnsView(APIView):
             total = 0
             for ln in lines:
                 pl = PurchaseLine.objects.get(pk=ln.get("purchase_line_id"), purchase=purchase)
+                # الكمية بوحدة الشراء أو بالوحدة الأساسية (عبوة من كرتونة، 3-U2)؛ أحدهما لا كلاهما
+                has_pu = ln.get("qty_milli") is not None
+                has_base = ln.get("base_qty_milli") is not None
+                if has_pu == has_base:
+                    transaction.set_rollback(True)
+                    return _invalid("حدد كمية المرتجع بوحدة الشراء أو بالوحدة الأساسية", 400)
                 try:
-                    qty = check_milli(ln.get("qty_milli"), name="الكمية")
+                    if has_base:
+                        base = check_milli(ln.get("base_qty_milli"), name="الكمية")
+                        qty = base * 1000 // pl.unit_factor_milli  # للعرض بوحدة الشراء
+                    else:
+                        base, qty = None, check_milli(ln.get("qty_milli"), name="الكمية")
                 except MoneyError as exc:
                     transaction.set_rollback(True)
                     return _invalid(str(exc))
-                if qty == 0 or qty > pl.qty_milli:
-                    transaction.set_rollback(True)
-                    return _invalid("كمية المرتجع بين 1 والكمية المستلمة")
-                if not pl.product.is_weighed and (qty * pl.unit_factor_milli // 1000) % 1000:
-                    transaction.set_rollback(True)
-                    return _invalid(f"{pl.product.name_ar}: كمية صحيحة فقط")
                 PurchaseReturnLine.objects.create(
-                    purchase_return=r, purchase_line=pl, qty_milli=qty
+                    purchase_return=r, purchase_line=pl, qty_milli=qty, base_qty_milli=base
                 )
             if not lines:
                 transaction.set_rollback(True)
                 return _invalid("أضف بنداً")
+            try:  # الفحوص نفسها التي سيجريها الاعتماد: المتبقي، العبوة الكاملة، الصفر
+                posting.plan_purchase_return(r.lines.select_related("purchase_line__product"))
+            except InvalidDocument as exc:
+                transaction.set_rollback(True)
+                return _invalid(str(exc), 400)
             total = draft_return_total(r)
             r.total = total
             r.save(update_fields=["total"])

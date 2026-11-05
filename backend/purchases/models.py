@@ -84,7 +84,10 @@ class PurchaseReturnLine(UUIDModel):
         PurchaseReturn, on_delete=models.CASCADE, related_name="lines"
     )
     purchase_line = models.ForeignKey(PurchaseLine, on_delete=models.PROTECT, related_name="+")
-    qty_milli = models.BigIntegerField()  # بوحدة الشراء الأصلية
+    qty_milli = models.BigIntegerField(default=0)  # بوحدة الشراء الأصلية (للعرض إن أُدخل بالأساسية)
+    # بالوحدة الأساسية (عبوة من كرتونة، غرام من شوال؛ 3-U2). None في المسودة = أُدخل بوحدة الشراء
+    # ويُحسب عند الاعتماد؛ المعتمد يحمله دائماً ومنه يُحسب المتبقي القابل للرد.
+    base_qty_milli = models.BigIntegerField(null=True, blank=True)
 
     class Meta:
         db_table = "purchases_purchase_return_line"

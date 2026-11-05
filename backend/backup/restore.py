@@ -16,6 +16,7 @@ import os
 import re
 import shutil
 import tarfile
+import uuid
 import zipfile
 import zlib
 from dataclasses import dataclass
@@ -274,7 +275,11 @@ def _rename_only(src: Path, dst: Path, label: str) -> None:
 
     `shutil.move` يبقى (الاختبارات تحقن فشله)، وحين تتعذّر إعادة التسمية يجمع `copytree` رفض
     كل ملف في رسالة بمساراتها كاملة (23 ك.ب لأربعين ملفاً)؛ للمالك سبب واحد قصير (5-S5، 5-T6).
+    وجهة موجودة ترفض قبل النقل: `shutil.move` إلى مجلد موجود ينقل داخله (`media/media/`) — يحدث
+    حين يفشل حذف ما في مكان الوسائط أثناء الرجوع ثم تُعاد القديمة (التقطته المصفوفة، N-022).
     """
+    if dst.exists():
+        raise OSError(f"تعذّرت إعادة تسمية {label}: الوجهة موجودة ولم تُزَل")
     try:
         shutil.move(str(src), str(dst), copy_function=_no_copy)
     except shutil.Error as exc:
@@ -292,40 +297,104 @@ def _move_aside(src: Path, aside_dir: Path, name: str) -> Path | None:
     return dest
 
 
-def _write_marker(data_dir: Path, aside_name: str, stamp: str, stage: str, had: list) -> None:
+def _write_marker(
+    data_dir: Path, aside_name: str, stamp: str, stage: str, had: list, event: dict | None = None
+) -> None:
     """`had`: ما كان للحالة السابقة من العناصر قبل التنحية؛ به يُعرف عند الاسترداد ما أُعيد
-    فعلاً (غاب من الجانبي وموجود في مكانه) مما وُضع من النسخة الجديدة ولا مقابل له (5-T4)."""
-    (data_dir / IN_PROGRESS).write_text(
-        json.dumps({"aside": aside_name, "started": stamp, "stage": stage, "had": had}),
-        encoding="utf-8",
-    )
+    فعلاً (غاب من الجانبي وموجود في مكانه) مما وُضع من النسخة الجديدة ولا مقابل له (5-T4).
+    `event`: بيانات `RestoreEvent` مع مرحلة «تم»، فإن قُتلت العملية قبل تسجيله سجّله التشغيل
+    التالي (5-U2)."""
+    data = {"aside": aside_name, "started": stamp, "stage": stage, "had": had}
+    if event is not None:
+        data["event"] = event
+    (data_dir / IN_PROGRESS).write_text(json.dumps(data), encoding="utf-8")
 
 
-def _unlink_marker(data_dir: Path) -> None:
-    """فشل حذف العلامة بعد اكتمال الاستعادة لا يُفشلها: التشغيل التالي يكمل التنظيف (5-T8)."""
+def _unlink_marker(data_dir: Path) -> bool:
+    """فشل حذف العلامة بعد اكتمال الاستعادة لا يُفشلها: التشغيل التالي يكمل التنظيف (5-T8).
+    يعيد False إن بقيت؛ بعد رجوع كامل لا تُستأنف الكتابة معها: علامة «وضع» قديمة مع سجل WAL
+    جديد تجعل التشغيل التالي يحذف السجل على أنه دخيل."""
+    marker = data_dir / IN_PROGRESS
     try:
-        (data_dir / IN_PROGRESS).unlink(missing_ok=True)
+        marker.unlink(missing_ok=True)
+        return True
     except OSError as exc:
         log.warning("restore marker could not be removed; next start cleans up: %s", exc)
+        try:
+            return not marker.exists()  # فشل الحذف لعلامة لم تُكتب أصلاً ليس بقاءً لها
+        except OSError:
+            return False
 
 
-def _read_marker(marker: Path) -> tuple[Path | None, str | None, set | None]:
+def _read_marker(marker: Path) -> tuple[Path | None, str | None, set | None, dict | None]:
     """(المجلد الجانبي إن كان اسمه بالصيغة المتوقعة، المرحلة أو None لعلامة قديمة بلا مرحلة،
-    عناصر الحالة السابقة أو None إن لم تُسجَّل). لا يُقبل اسم من خارج الصيغة (5-S3)."""
+    عناصر الحالة السابقة أو None إن لم تُسجَّل، بيانات حدث الاستعادة أو None).
+    لا يُقبل اسم من خارج الصيغة (5-S3)."""
     try:
         data = json.loads(marker.read_text(encoding="utf-8"))
         name = data["aside"]
         stage = data.get("stage")
         had = data.get("had")
+        event = data.get("event")
     except (OSError, ValueError, KeyError, TypeError, RecursionError):
-        return None, None, None
+        return None, None, None, None
     if not isinstance(name, str) or not ASIDE_NAME.match(name):
-        return None, None, None
+        return None, None, None, None
     if stage not in (STAGE_ASIDE, STAGE_PLACING, STAGE_DONE):
         stage = None
     if not isinstance(had, list) or not all(isinstance(h, str) for h in had):
         had = None
-    return marker.parent / name, stage, set(had) if had is not None else None
+    if not isinstance(event, dict) or not all(
+        isinstance(v, (str, type(None))) for v in event.values()
+    ):
+        event = None
+    return marker.parent / name, stage, set(had) if had is not None else None, event
+
+
+# أحداث استعادة اكتملت ثم قُتلت العملية قبل تسجيلها؛ تُسجَّل بعد الترحيل (`record_pending_events`)
+_PENDING_EVENTS: list[dict] = []
+
+
+def record_pending_events() -> int:
+    """يسجّل `RestoreEvent` لاستعادة اكتملت وقُتلت العملية بعد مرحلة «تم» قبل تسجيله (5-U2).
+
+    يُستدعى من `migrate_with_safety` بعد الترحيل، لأن القاعدة المستعادة قد تكون من مخطط أقدم قبله.
+    معرّف النسخة مع معرّف تشغيل الاستعادة يمنعان التكرار إن سُجِّل الحدث في العملية الأصلية وبقيت
+    العلامة (ملف مفتوح) أو تعذّر حذفها.
+    """
+    from backend.accounts.models import User
+
+    from .models import RestoreEvent
+
+    recorded = 0
+    while _PENDING_EVENTS:
+        ev = _PENDING_EVENTS.pop(0)
+        try:
+            backup_id = uuid.UUID(str(ev.get("backup_id")))
+        except ValueError:
+            log.warning("pending restore event with a bad backup_id ignored")
+            continue
+        previous_run = str(ev.get("previous_run_id") or "")[:32]
+        if RestoreEvent.objects.filter(backup_id=backup_id, previous_run_id=previous_run).exists():
+            continue
+        performer = ev.get("performed_by")
+        try:
+            if performer is not None and not User.objects.filter(pk=performer).exists():
+                performer = None  # المنفّذ من القاعدة السابقة وليس في المستعادة (5-T5)
+        except Exception:  # noqa: BLE001 — معرّف معطوب في العلامة
+            performer = None
+        safety = str(ev.get("safety_copy_path") or "")
+        RestoreEvent.objects.create(
+            backup_id=backup_id,
+            source_path=str(ev.get("source_path") or "")[:500],
+            performed_by_id=performer,
+            previous_run_id=previous_run,
+            safety_copy_path=safety if safety and Path(safety).exists() else "",
+            result="restored",
+            detail=f"{ev.get('detail') or ''}; recorded_at_next_start"[:500],
+        )
+        recorded += 1
+    return recorded
 
 
 def _remove(path: Path) -> None:
@@ -392,12 +461,14 @@ def recover_interrupted() -> str:
     shutil.rmtree(data_dir / ".restore-staging", ignore_errors=True)
     if not marker.is_file():
         return "clean"
-    aside, stage, had = _read_marker(marker)
+    aside, stage, had, event = _read_marker(marker)
     live_db = paths.db_path()
     if stage == STAGE_DONE:
         if aside is not None:
             shutil.rmtree(aside, ignore_errors=True)
         _unlink_marker(data_dir)
+        if event is not None:  # قُتلت العملية بعد «تم» وقبل تسجيل الحدث (5-U2)
+            _PENDING_EVENTS.append(event)
         return "completed"
     if stage is None and live_db.exists():
         marker.unlink(missing_ok=True)
@@ -435,7 +506,11 @@ def recover_interrupted() -> str:
             f"الحالة السابقة في: {aside}"
         )
     leftovers = aside is not None and aside.is_dir() and any(aside.iterdir())
-    _unlink_marker(data_dir)
+    if not _unlink_marker(data_dir):  # الجانبي ما زال كاملاً: توقف لا تشغيل بعلامة قديمة
+        raise BackupError(
+            "أُعيدت الحالة السابقة لكن تعذّر حذف علامة الاستعادة المقطوعة؛ "
+            f"احذف الملف {data_dir / IN_PROGRESS} ثم أعد التشغيل"
+        )
     if skipped or leftovers:
         return "rolled_back_partial"
     if aside is not None:
@@ -501,6 +576,14 @@ def restore_live(archive: Path, key: bytes, performed_by=None):
         if path.exists()
     ]
     had_db = "store.db" in had
+    event_data = {  # يُسجَّل في التشغيل التالي إن قُتلت العملية بعد «تم» (5-U2)
+        "backup_id": str(manifest.backup_id),
+        "source_path": str(archive),
+        "performed_by": str(performed_by.pk) if performed_by is not None else None,
+        "previous_run_id": previous_run,
+        "safety_copy_path": str(safety),
+        "detail": f"last_sequence={manifest.last_sequence}; requires_restart",
+    }
     runtime.begin_switch()
     try:
         aside.mkdir(parents=True, exist_ok=True)
@@ -527,7 +610,7 @@ def restore_live(archive: Path, key: bytes, performed_by=None):
                 media_target.rmdir()  # غير فارغ → OSError → رجوع كامل
             _rename_only(ex.media_dir, media_target, "الوسائط الجديدة إلى مكانها")
         # مرحلة «تم» قبل التنظيف: قتل أثناء حذف الجانبي لا يعود إلى قاعدة قديمة ناقصة (5-T2)
-        _write_marker(data_dir, aside.name, stamp, STAGE_DONE, had)
+        _write_marker(data_dir, aside.name, stamp, STAGE_DONE, had, event_data)
     except BaseException as exc:
         if not isinstance(exc, Exception):
             runtime.end_switch()
@@ -563,19 +646,28 @@ def restore_live(archive: Path, key: bytes, performed_by=None):
         if had_db and not live_db.exists() and safety.exists():
             step(lambda: shutil.copyfile(safety, live_db))
         shutil.rmtree(staging, ignore_errors=True)
-        if not problems:
-            shutil.rmtree(aside, ignore_errors=True)  # وإلا يُبقى: قد يحوي ما تعذّرت إعادته
-        if live_db.exists() or not had_db:
-            _unlink_marker(data_dir)
-            runtime.end_switch()
-            runtime.resume_writes()
-        else:
-            runtime.end_switch()
-        if problems:
+        if problems or (had_db and not live_db.exists()):
+            # رجوع ناقص (5-U1): جزء من الحالة السابقة ما زال في الجانبي، أو ما في مكان القاعدة
+            # ليس القديمة. لا «أُعيدت الحالة السابقة»: العلامة تبقى بمرحلتها، والنافذة مغلقة فلا
+            # يُفتح اتصال على حالة مخلوطة أو قاعدة دخيلة، والكتابة موقوفة، وكل طلب يقول «أعد
+            # التشغيل»؛ التشغيل التالي يستكمل الرجوع من الجانبي (ومن أُقفل عليه الملف تحرّر).
+            runtime.require_restart()
             raise BackupError(
-                f"فشلت الاستعادة وأُعيدت الحالة السابقة: {exc}؛ "
-                f"تعذّر جزء من الرجوع وأُبقي المجلد الجانبي: {'; '.join(problems)}"
+                f"فشلت الاستعادة: {exc}؛ وتعذّر جزء من إعادة الحالة السابقة: "
+                f"{'; '.join(problems) or 'قاعدة البيانات غائبة'}. "
+                "أغلق التطبيق وأعد تشغيله لتُستكمل إعادة الحالة السابقة آلياً؛ "
+                f"ما لم يُعَد بعدُ في: {aside}"
             ) from exc
+        if not _unlink_marker(data_dir):
+            # علامة «وضع» مع كتابة مستأنفة تجعل التشغيل التالي يحذف سجل WAL الجديد على أنه دخيل
+            runtime.require_restart()
+            raise BackupError(
+                f"فشلت الاستعادة وأُعيدت الحالة السابقة: {exc}؛ لكن تعذّر حذف علامة الاستعادة. "
+                "أغلق التطبيق وأعد تشغيله"
+            ) from exc
+        shutil.rmtree(aside, ignore_errors=True)
+        runtime.end_switch()
+        runtime.resume_writes()
         raise BackupError(f"فشلت الاستعادة وأُعيدت الحالة السابقة: {exc}") from exc
     shutil.rmtree(staging, ignore_errors=True)
     shutil.rmtree(aside, ignore_errors=True)

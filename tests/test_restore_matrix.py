@@ -253,3 +253,124 @@ def test_kill_during_recovery_after_a_killed_restore_still_converges(live_store,
                 break  # الاسترداد اكتمل قبل j: لا نقاط قتل أخرى
             j += 1
     assert cases >= total
+
+
+# ---------- تقوية المصفوفة (N-022): الأعلام بعد كل استدعاء، حدث الاستعادة، الفشل المزدوج ----------
+
+
+class MultiInjector(Injector):
+    """يحقن فشلاً عند أرقام عدة: الأول في مسار الاستعادة والثاني أثناء الرجوع عنه."""
+
+    def arm(self, fail_at=None, kill_at=None, fail_set=()):
+        super().arm(fail_at=fail_at, kill_at=kill_at)
+        self.fail_set = set(fail_set)
+
+    def hit(self, name):
+        if not self.active:
+            return
+        self.count += 1
+        if self.count == self.kill_at:
+            raise Kill(f"kill at {self.count} ({name})")
+        if self.count == self.fail_at or self.count in self.fail_set:
+            raise OSError(errno.EIO, f"injected failure at {self.count} ({name})")
+
+
+def _run(inj, archive, key, **arm) -> str:
+    from backend.backup.models import RestoreEvent
+
+    RestoreEvent.objects.all().delete()
+    inj.arm(**arm)
+    try:
+        restore.restore_live(archive, key)
+        return "ok"
+    except Kill:
+        return "killed"
+    except BackupError:
+        return "rolled_back"
+    finally:
+        inj.active = False
+
+
+def _assert_in_process(data: Path, old_rows, result: str, case: str) -> str:
+    """بعد عودة `restore_live` في العملية نفسها: إما نافذة مغلقة وكتابة مستأنفة وحالة كاملة، أو
+    (رجوع ناقص) علامة باقية ونافذة مغلقة وكتابة موقوفة والجانبي باقٍ حتى إعادة التشغيل (5-U1).
+    القتل الحقيقي ينهي العملية فلا أعلام تُفحص بعده."""
+    from backend.backup.models import RestoreEvent
+
+    if result == "killed":
+        return "killed"
+    marker = (data / restore.IN_PROGRESS).exists()
+    if runtime.switching():
+        assert result == "rolled_back", (case, result)
+        assert marker and not runtime.accepting_writes(), case
+        assert list(data.glob(".restore-previous-*")), case
+        assert RestoreEvent.objects.count() == 0, case
+        return "halted"
+    state = _classify(data, old_rows)
+    if result == "ok":  # نجاح: الكتابة تبقى موقوفة حتى إعادة التشغيل المطلوبة
+        assert state == "NEW" and not runtime.accepting_writes(), (case, state)
+        assert RestoreEvent.objects.count() == 1, case  # الحدث سُجِّل في العملية
+    else:
+        assert state == "OLD" and runtime.accepting_writes(), (case, state)
+        assert not marker, case
+        assert RestoreEvent.objects.count() == 0, case
+    return result
+
+
+def _assert_event_matches_final(final: str, case: str) -> None:
+    from backend.backup.models import RestoreEvent
+
+    if final == "NEW":
+        assert RestoreEvent.objects.count() == 1, (case, "استعادة اكتملت بلا حدث أو بحدثين")
+    elif final == "OLD":
+        assert RestoreEvent.objects.count() == 0, (case, "حدث استعادة لاستعادة فشلت")
+
+
+@pytest.mark.parametrize("wal", [False, True], ids=["plain", "wal"])
+def test_flags_and_restore_event_after_every_single_failure_or_kill(live_store, monkeypatch, wal):
+    data, archive, key = live_store["data"], live_store["archive"], live_store["key"]
+    pristine, old_rows = _prepare(data, wal)
+    inj = MultiInjector()
+    _install(monkeypatch, inj)
+    total = _count_ops(inj, data, pristine, archive, key)
+    seen = set()
+    for n in range(1, total + 1):
+        for kind in ("fail", "kill"):
+            _reset(data, pristine)
+            case = f"{kind}@{n}/{total}"
+            result = _run(inj, archive, key, **{f"{kind}_at": n})
+            seen.add(_assert_in_process(data, old_rows, result, case))
+            startup, final = _startup(data, old_rows)
+            _assert_invariant(data, old_rows, startup, final, case)
+            if not startup.startswith("STOPPED"):
+                _assert_event_matches_final(final, case)
+    assert {"ok", "rolled_back", "killed"} <= seen, seen
+
+
+@pytest.mark.parametrize("wal", [False, True], ids=["plain", "wal"])
+def test_double_failure_in_restore_then_rollback_leaves_old_or_new_or_waits_for_restart(
+    live_store, monkeypatch, wal
+):
+    """فشل عند n ثم فشل ثانٍ عند m أثناء الرجوع: في العملية إما رجوع كامل أو توقف بعلامة (5-U1)،
+    والتشغيل التالي ينتهي إلى الحالة السابقة كاملة أو الجديدة كاملة أو يتوقف والجانبي كامل."""
+    data, archive, key = live_store["data"], live_store["archive"], live_store["key"]
+    pristine, old_rows = _prepare(data, wal)
+    inj = MultiInjector()
+    _install(monkeypatch, inj)
+    total = _count_ops(inj, data, pristine, archive, key)
+    cases, halted = 0, 0
+    for n in range(1, total + 1):
+        for m in range(n + 1, n + 60):
+            _reset(data, pristine)
+            case = f"fail@{n}+{m}/{total}"
+            result = _run(inj, archive, key, fail_set={n, m})
+            if inj.count < m:
+                break  # الرجوع عن n أقصر من m: لا عملية ثانية تفشل
+            cases += 1
+            if _assert_in_process(data, old_rows, result, case) == "halted":
+                halted += 1
+            startup, final = _startup(data, old_rows)
+            _assert_invariant(data, old_rows, startup, final, case)
+            if not startup.startswith("STOPPED"):
+                _assert_event_matches_final(final, case)
+    assert cases >= total and halted > 0, (cases, halted)

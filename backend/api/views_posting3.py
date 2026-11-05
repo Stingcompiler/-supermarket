@@ -63,6 +63,11 @@ def return_json(r: PurchaseReturn) -> dict:
                 "purchase_line_id": str(rl.purchase_line_id),
                 "product": rl.purchase_line.product.name_ar,
                 "qty_milli": rl.qty_milli,
+                # بالوحدة الأساسية (3-U2): المحفوظ، أو المشتق من وحدة الشراء للمسودة
+                "base_qty_milli": rl.base_qty_milli
+                if rl.base_qty_milli is not None
+                else rl.qty_milli * rl.purchase_line.unit_factor_milli // 1000,
+                "unit_factor_milli": rl.purchase_line.unit_factor_milli,
             }
             for rl in r.lines.select_related("purchase_line__product")
         ],

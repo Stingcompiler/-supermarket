@@ -55,6 +55,17 @@ class WriteGateMiddleware:
         self.get_response = get_response
 
     def __call__(self, request):
+        if runtime.restart_required() and not request.path.startswith("/health"):
+            # رجوع ناقص بعد استعادة فاشلة (5-U1): جزء من الحالة السابقة في المجلد الجانبي والعلامة
+            # باقية؛ التشغيل التالي يستكمل الرجوع، ولا شيء قبله
+            return JsonResponse(
+                {
+                    "error": "restart_required",
+                    "detail": "تعذّر جزء من إعادة الحالة السابقة بعد استعادة فاشلة؛ "
+                    "أغلق التطبيق وأعد تشغيله ليُستكمل آلياً.",
+                },
+                status=503,
+            )
         if runtime.switching() and not request.path.startswith("/health"):
             # تبديل القاعدة جارٍ: أي طلب يفتح اتصالاً ينشئ قاعدة فارغة في مكان المنحّاة (5-T1)
             return JsonResponse(

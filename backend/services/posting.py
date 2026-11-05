@@ -307,6 +307,7 @@ def close_shift(
             "refunds": _sum(CashKind.REFUND),
             "expenses": _sum(CashKind.EXPENSE),
             "withdrawals": _sum(CashKind.WITHDRAWAL),
+            "supplier_payments": _sum(CashKind.SUPPLIER_PAYMENT),  # كل حركة في الدرج لها سطر (3-U1)
             "credit_sales": _pay(PaymentMethod.CREDIT),
             "bank_pending": _pay(PaymentMethod.BANK, bank_status=BankStatus.PENDING),
             "bank_confirmed": _pay(PaymentMethod.BANK, bank_status=BankStatus.CONFIRMED),
@@ -1168,17 +1169,80 @@ def post_purchase(actor: User, purchase_id, idempotency_key: str, now=None) -> P
     return run_idempotent(idempotency_key, "post_purchase", payload, do)
 
 
-def purchase_return_amount(pl: PurchaseLine, already_milli: int, qty_milli: int) -> int:
-    """قيمة مرتجع شراء تراكمية من إجمالي بند الشراء: قيمة كل ما رُدّ حتى الآن ناقص ما سبق رده،
-    فمجموع المرتجعات المتتالية يساوي إجمالي البند بالضبط ولا يصير المورد مديناً (3-T2، كما في
-    مرتجع البيع 3-N3). لا تُخزَّن قيمة لكل مرتجع: الفرق التراكمي يُعاد حسابه من الكميات نفسها.
+def purchase_line_base_qty(pl: PurchaseLine) -> int:
+    """إجمالي بند الشراء بالوحدة الأساسية: كرتونة 12 ← 12,000؛ شوال 2.5 كجم ← 2,500."""
+    return pl.qty_milli * pl.unit_factor_milli // MILLI
+
+
+def purchase_returned(pl: PurchaseLine) -> tuple[int, int]:
+    """ما رُدّ من البند في مرتجعات معتمدة: (بالوحدة الأساسية، بوحدة الشراء كما أُدخل أو اشتُق)."""
+    agg = PurchaseReturnLine.objects.filter(
+        purchase_line=pl, purchase_return__status=DocumentStatus.POSTED
+    ).aggregate(b=Sum("base_qty_milli"), q=Sum("qty_milli"))
+    return agg["b"] or 0, agg["q"] or 0
+
+
+def purchase_return_amount(pl: PurchaseLine, already_base: int, base_qty: int) -> int:
+    """قيمة مرتجع شراء تراكمية من إجمالي بند الشراء بالوحدة الأساسية: قيمة كل ما رُدّ حتى الآن
+    ناقص ما سبق رده، فمجموع المرتجعات المتتالية يساوي إجمالي البند بالضبط ولا يصير المورد مديناً
+    (3-T2، كما في مرتجع البيع 3-N3). لا تُخزَّن قيمة لكل مرتجع: الفرق التراكمي يُعاد حسابه من
+    الكميات نفسها.
     """
     total = pl.total or line_total(pl.qty_milli, pl.unit_cost)
+    full = purchase_line_base_qty(pl)
 
     def cumulative(q: int) -> int:
-        return round_to_pound(Decimal(total) * q / pl.qty_milli)
+        return round_to_pound(Decimal(total) * q / full)
 
-    return cumulative(already_milli + qty_milli) - cumulative(already_milli)
+    return cumulative(already_base + base_qty) - cumulative(already_base)
+
+
+def plan_purchase_return(lines) -> dict:
+    """بنود مرتجع شراء بكمياتها الأساسية كما يفحصها الاعتماد (والمسودة تعرض بها):
+    {معرّف بند الشراء: (البند، ما رُدّ قبلُ بالأساسية، [(بند المرتجع، كميته الأساسية)]، المجموع)}.
+
+    - `base_qty_milli` (عبوة واحدة من كرتونة، 3-U2 كما في مرتجع البيع D-124) يُؤخذ كما هو.
+    - `qty_milli` بوحدة الشراء يُحوَّل بالمعامل مقرَّباً لأسفل؛ ومن يرد كل ما بقي بوحدة الشراء يرد
+      كل ما بقي بالأساسية، فلا تبقى بقية غرام لموزون معامله ليس من مضاعفات 1000 (3-U3).
+    - البند المكرر في المرتجع يُجمع قبل مقارنته بالمتبقي (3-N2)؛ المتبقي والعبوة الكاملة بالأساسية.
+    """
+    groups: dict = {}
+    for rl in lines:
+        groups.setdefault(rl.purchase_line_id, (rl.purchase_line, []))[1].append(rl)
+    plan: dict = {}
+    for pl_id, (pl, items) in groups.items():
+        name = pl.product.name_ar
+        already_base, already_pu = purchase_returned(pl)
+        left = purchase_line_base_qty(pl) - already_base
+        bases: list = []
+        pu_total, last_pu = 0, None
+        for rl in items:
+            if rl.base_qty_milli is not None:
+                if rl.base_qty_milli <= 0:
+                    raise InvalidDocument(f"{name}: كمية المرتجع صفر")
+                bases.append([rl, rl.base_qty_milli])
+            else:
+                if rl.qty_milli <= 0:
+                    raise InvalidDocument(f"{name}: كمية المرتجع صفر")
+                bases.append([rl, rl.qty_milli * pl.unit_factor_milli // MILLI])
+                pu_total += rl.qty_milli
+                last_pu = bases[-1]
+        if pu_total:
+            if already_pu + pu_total > pl.qty_milli:
+                raise InvalidDocument(
+                    f"{name}: كمية المرتجع تتجاوز المتبقي القابل للرد", available=left
+                )
+            if already_pu + pu_total == pl.qty_milli:  # كل ما بقي بوحدة الشراء = كل ما بقي
+                last_pu[1] += left - sum(b for _, b in bases)
+        total_base = sum(b for _, b in bases)
+        if total_base <= 0 or total_base > left or any(b <= 0 for _, b in bases):
+            raise InvalidDocument(
+                f"{name}: كمية المرتجع تتجاوز المتبقي القابل للرد", available=left
+            )
+        if not pl.product.is_weighed and any(b % MILLI for _, b in bases):  # جزء من عبوة (3-T3)
+            raise InvalidDocument(f"{name}: كمية صحيحة فقط")
+        plan[pl_id] = (pl, already_base, bases, total_base)
+    return plan
 
 
 def post_purchase_return(actor: User, return_id, idempotency_key: str, now=None) -> PostResult:
@@ -1200,58 +1264,44 @@ def post_purchase_return(actor: User, return_id, idempotency_key: str, now=None)
         if not lines:
             raise InvalidDocument("المرتجع بلا بنود")
         _assert_no_open_count([rl.purchase_line.product for rl in lines])
-        # بند الشراء نفسه قد يتكرر في المرتجع: مجموع كمياته هو ما يُقارن بالمتبقي (3-N2)
-        wanted: dict = {}
-        for rl in lines:
-            wanted[rl.purchase_line_id] = wanted.get(rl.purchase_line_id, 0) + rl.qty_milli
+        # الكميات كلها بالوحدة الأساسية (3-U2/3-U3)؛ البند المكرر مجموعٌ قبل مقارنته بالمتبقي (3-N2)
+        plan = plan_purchase_return(lines)
         total = 0
-        priced: set = set()
-        for rl in lines:
-            pl = rl.purchase_line
-            already = (
-                PurchaseReturnLine.objects.filter(
-                    purchase_line=pl, purchase_return__status=DocumentStatus.POSTED
-                ).aggregate(s=Sum("qty_milli"))["s"]
-                or 0
-            )
-            if rl.qty_milli <= 0 or wanted[pl.id] + already > pl.qty_milli:
-                raise InvalidDocument(
-                    f"{pl.product.name_ar}: كمية المرتجع تتجاوز المتبقي القابل للرد",
-                    available=pl.qty_milli - already,
-                )
+        for pl, already_base, bases, base_sum in plan.values():
+            total += purchase_return_amount(pl, already_base, base_sum)  # قيمة البند مرة واحدة
             factor = pl.unit_factor_milli
-            base_qty = rl.qty_milli * factor // MILLI
-            if not pl.product.is_weighed and base_qty % MILLI:  # جزء من عبوة لصنف بالقطعة (3-T3)
-                raise InvalidDocument(f"{pl.product.name_ar}: كمية صحيحة فقط")
-            if pl.id not in priced:  # قيمة البند مرة واحدة لمجموع كمياته في هذا المرتجع
-                total += purchase_return_amount(pl, already, wanted[pl.id])
-                priced.add(pl.id)
             cost_milli = costing.purchase_unit_cost_milli(pl.unit_cost, factor)
             bal = _balance(pl.product)
-            try:
-                new = costing.remove_at_cost(
-                    costing.Balance(bal.qty_milli, bal.avg_cost_milli), base_qty, cost_milli
+            for rl, base_qty in bases:
+                try:
+                    new = costing.remove_at_cost(
+                        costing.Balance(bal.qty_milli, bal.avg_cost_milli), base_qty, cost_milli
+                    )
+                except costing.InsufficientStockError as exc:
+                    raise InsufficientStock(
+                        f"الكمية غير متوفرة للرد: {pl.product.name_ar}",
+                        product_id=str(pl.product_id),
+                        available=exc.available,
+                        requested=exc.requested,
+                    ) from exc
+                bal.qty_milli, bal.avg_cost_milli = new.qty_milli, new.avg_cost_milli
+                bal.save()
+                StockMovement.objects.create(
+                    sequence=next_sequence(),
+                    run_id=runtime.RUN_ID,
+                    product=pl.product,
+                    qty_milli=-base_qty,
+                    cost_milli=cost_milli,
+                    kind=MovementKind.PURCHASE_RETURN,
+                    document_type="purchase_return",
+                    document_id=ret.id,
+                    created_by=actor,
                 )
-            except costing.InsufficientStockError as exc:
-                raise InsufficientStock(
-                    f"الكمية غير متوفرة للرد: {pl.product.name_ar}",
-                    product_id=str(pl.product_id),
-                    available=exc.available,
-                    requested=exc.requested,
-                ) from exc
-            bal.qty_milli, bal.avg_cost_milli = new.qty_milli, new.avg_cost_milli
-            bal.save()
-            StockMovement.objects.create(
-                sequence=next_sequence(),
-                run_id=runtime.RUN_ID,
-                product=pl.product,
-                qty_milli=-base_qty,
-                cost_milli=cost_milli,
-                kind=MovementKind.PURCHASE_RETURN,
-                document_type="purchase_return",
-                document_id=ret.id,
-                created_by=actor,
-            )
+                # ما اعتُمد يُحفظ بالأساسية (منه يُحسب المتبقي لاحقاً) وبوحدة الشراء للعرض
+                rl.base_qty_milli = base_qty
+                if not rl.qty_milli:
+                    rl.qty_milli = base_qty * MILLI // factor
+                rl.save(update_fields=["base_qty_milli", "qty_milli"])
         ret.number = next_number("PRT")
         ret.status = DocumentStatus.POSTED
         ret.sequence = next_sequence()

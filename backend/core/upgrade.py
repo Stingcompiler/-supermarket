@@ -95,7 +95,7 @@ def migrate_with_safety(migrate=None, app_version: str = "") -> dict:
     migrate = migrate or (lambda: call_command("migrate", interactive=False, verbosity=0))
     # استعادة قُطعت أثناء التبديل: تُعاد الحالة السابقة قبل أي ترحيل. فشل الاسترداد يوقف
     # التشغيل برسالة ولا يُبتلع: وإلا غابت القاعدة فأُنشئت فارغة كتثبيت جديد (5-S2).
-    from backend.backup.restore import IN_PROGRESS, recover_interrupted
+    from backend.backup.restore import IN_PROGRESS, record_pending_events, recover_interrupted
 
     try:
         outcome = recover_interrupted()
@@ -114,9 +114,11 @@ def migrate_with_safety(migrate=None, app_version: str = "") -> dict:
         )
     pending = pending_migrations()
     if not pending:
+        record_pending_events()  # استعادة اكتملت وقُتلت قبل تسجيل حدثها (5-U2): بعد الترحيل دائماً
         return {"result": "up_to_date", "pending": []}
     if not _has_data(db):
         migrate()  # تثبيت جديد: لا بيانات لحمايتها
+        record_pending_events()
         return {"result": "fresh_install", "pending": pending}
 
     stamp = timezone.now().strftime("%Y%m%d-%H%M%S")
@@ -147,4 +149,5 @@ def migrate_with_safety(migrate=None, app_version: str = "") -> dict:
             f"تعذّر تحديث قاعدة البيانات وأُعيدت كما كانت قبل التحديث. نسخة الأمان: {safety}"
         ) from exc
     _record({**entry, "result": "migrated"})
+    record_pending_events()
     return {"result": "migrated", "pending": pending, "safety_copy": str(safety)}

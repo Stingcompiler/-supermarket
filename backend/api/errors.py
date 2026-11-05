@@ -1,5 +1,7 @@
 """تحويل أخطاء النواة إلى ردود HTTP بنص عربي ثابت الشكل: {error, detail, ...extra}."""
 
+from django.core.exceptions import ObjectDoesNotExist
+from django.core.exceptions import ValidationError as DjangoValidationError
 from rest_framework import status
 from rest_framework.response import Response
 from rest_framework.views import exception_handler
@@ -34,6 +36,11 @@ def handler(exc, context):
         return Response({"error": "backup_error", "detail": str(exc)}, status=422)
     if isinstance(exc, (MoneyError, AllocationError)):
         return Response({"error": "invalid", "detail": str(exc)}, status=422)
+    if isinstance(exc, ObjectDoesNotExist):
+        # `Model.objects.get` لمعرّف غير موجود في أي مسار (4-S4): ليس عطلاً في الخادم
+        return Response({"error": "not_found", "detail": "العنصر المطلوب غير موجود"}, status=404)
+    if isinstance(exc, DjangoValidationError):  # معرّف بصيغة خاطئة يصل إلى الاستعلام
+        return Response({"error": "invalid", "detail": "قيمة غير صالحة"}, status=400)
     response = exception_handler(exc, context)
     if response is not None and isinstance(response.data, dict) and "detail" in response.data:
         response.data = {"error": getattr(exc, "default_code", "error"), **response.data}

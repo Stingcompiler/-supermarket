@@ -73,11 +73,21 @@ def role_default(role_code: str, code: str) -> bool:
     return role_code in CATALOG[code][1]
 
 
+def _delegable(code: str) -> bool:
+    return CATALOG[code][2]
+
+
 def role_has(role_code: str, code: str) -> bool:
     if role_code == RoleCode.OWNER:
         return True
     override = RolePermission.objects.filter(role_id=role_code, permission_id=code).first()
-    return override.granted if override is not None else role_default(role_code, code)
+    if override is None:
+        return role_default(role_code, code)
+    if override.granted and not _delegable(code):
+        # غير القابلة للتفويض لا تُمنح بصف: صف قديم أو من قاعدة مستعادة يُهمل (دفاع في العمق،
+        # 4-S3)؛ السحب نافذ دائماً
+        return role_default(role_code, code)
+    return override.granted
 
 
 def has_perm(user: User | None, code: str) -> bool:
@@ -88,7 +98,7 @@ def has_perm(user: User | None, code: str) -> bool:
     if user.role_id == RoleCode.OWNER:
         return True
     override = UserPermission.objects.filter(user=user, permission_id=code).first()
-    if override is not None:
+    if override is not None and (not override.granted or _delegable(code)):
         return override.granted
     return role_has(user.role_id, code)
 

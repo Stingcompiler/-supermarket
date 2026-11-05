@@ -461,6 +461,8 @@ class PermissionMatrixView(APIView):
                 return Response(
                     {"error": "invalid", "detail": "المالك يملك كل الصلاحيات"}, status=422
                 )
+            if role not in RoleCode.values:  # وإلا IntegrityError (500) عند الكتابة (4-S4)
+                return Response({"error": "invalid", "detail": "دور غير معروف"}, status=422)
             if granted is True and not CATALOG[code][2]:
                 # غير القابلة للتفويض (إعفاء، أرصدة افتتاحية، استعادة، موظفون) لا تُمنح لدور أيضاً
                 return Response({"error": "invalid", "detail": "هذه الصلاحية لا تُفوَّض"}, status=422)

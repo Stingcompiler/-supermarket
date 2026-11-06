@@ -262,6 +262,7 @@ def restore_to(
 INFLIGHT_WAIT_S = 10.0  # انتظار الطلبات الجارية بعد إغلاق النافذة وقبل لقطة الأمان (5-W5، 5-X1)
 _RESTORE_LOCK = threading.Lock()  # استعادة واحدة في العملية (5-X4)
 IN_PROGRESS = ".restore-in-progress.json"
+TMP_DIR = ".restore-tmp"  # ملف العلامة المؤقت قبل استبداله ذرّياً (5-Y1)
 STAGE_ASIDE, STAGE_PLACING, STAGE_DONE = "aside", "placing", "done"
 ASIDE_NAME = re.compile(r"^\.restore-previous-\d{8}-\d{6}$")
 # ترتيب الإرجاع من المجلد الجانبي: القاعدة آخراً، فما دامت غائبة فالاسترداد لم يكتمل ويُستأنف
@@ -363,7 +364,27 @@ def _write_marker(
         data["seq"] = seq  # (5-X1)
     if safety is not None:
         data["safety"] = str(safety)
-    (data_dir / IN_PROGRESS).write_text(json.dumps(data), encoding="utf-8")
+    # كتابة ذرّية (5-Y1): ملف مؤقت ثم `fsync` ثم استبدال؛ انقطاع التيار أثناءها يُبقي العلامة السابقة
+    # سليمة بدل ملف ممزق يوقف التشغيل دائماً
+    # الملف المؤقت بالاسم نفسه في مجلد فرعي (الاستبدال ذرّي على القرص نفسه)
+    marker = data_dir / IN_PROGRESS
+    tmp_dir = data_dir / TMP_DIR
+    tmp_dir.mkdir(exist_ok=True)
+    tmp = tmp_dir / IN_PROGRESS
+    tmp.write_text(json.dumps(data), encoding="utf-8")
+    try:
+        fd = os.open(tmp, os.O_RDONLY)
+        try:
+            os.fsync(fd)
+        finally:
+            os.close(fd)
+    except OSError as exc:  # بعض الأنظمة ترفض fsync لملف: الاستبدال يبقى ذرّياً
+        log.warning("marker fsync failed: %s", exc)
+    os.replace(tmp, marker)
+    try:
+        tmp_dir.rmdir()
+    except OSError:
+        pass  # بقية تُزال عند التشغيل التالي
 
 
 def _unlink_marker(data_dir: Path) -> bool:
@@ -526,6 +547,14 @@ def _restore_item(src: Path, dst: Path, overwrite: bool, was_there: bool) -> boo
     return True
 
 
+def _no_database(aside) -> None:
+    raise BackupError(
+        "قاعدة البيانات غائبة بعد استعادة مقطوعة ولا أثر يُعيدها؛ لا تستعمل التطبيق. "
+        f"استعد آخر نسخة أمان من: {paths.backups_dir()}"
+        + (f"؛ المجلد الجانبي: {aside}" if aside else "")
+    )
+
+
 def recover_interrupted() -> str:
     """عند التشغيل: إن قُتلت العملية أثناء التبديل، تُستكمل الاستعادة أو تُعاد الحالة السابقة.
 
@@ -543,10 +572,28 @@ def recover_interrupted() -> str:
     marker = data_dir / IN_PROGRESS
     # فك مرحلي قُطع قبل أي مساس بالحي (لا علامة بعد): بقية عابرة تُزال دائماً
     shutil.rmtree(data_dir / ".restore-staging", ignore_errors=True)
+    shutil.rmtree(data_dir / TMP_DIR, ignore_errors=True)
     if not marker.is_file():
         return "clean"
     aside, stage, had, event, extra = _read_marker(marker)
     live_db = paths.db_path()
+    if aside is None:
+        # علامة لا تُقرأ (ممزقة قبل D-152 أو معطوبة): المجلدات الجانبية بالصيغة الصارمة هي الدليل
+        # (5-Y1). جانبي فارغ بقيةٌ تُزال؛ لا شيء يُستعاد → العلامة بقية تُزال؛ جانبي واحد فيه شيء →
+        # رجوع كامل منه كمرحلة «وضع».
+        dirs = [p for p in data_dir.iterdir() if p.is_dir() and ASIDE_NAME.match(p.name)]
+        for p in dirs:
+            if not any(p.iterdir()):
+                p.rmdir()
+        candidates = [p for p in dirs if p.exists()]
+        if not candidates:
+            if not live_db.exists():
+                _no_database(None)
+            _unlink_marker(data_dir)
+            return "clean"
+        if len(candidates) == 1:
+            aside, stage, had = candidates[0], STAGE_PLACING, None
+            log.warning("unreadable restore marker; recovering from %s", aside)
     if stage == STAGE_DONE:
         if aside is not None:
             shutil.rmtree(aside, ignore_errors=True)
@@ -615,6 +662,10 @@ def _recover_commits_from_safety(live_db: Path, extra: dict) -> bool:
         return False
     now = _last_sequence(live_db)
     if now == seq:
+        return False
+    if now is not None and now > seq:
+        # القاعدة أحدث من العلامة (التزام بعد قراءة التسلسل): تُبقى كما هي، لا تُستبدل بأقدم (5-Y4)
+        log.warning("database ahead of the restore marker (%s > %s); kept as is", now, seq)
         return False
     safety = Path(extra["safety"]) if extra.get("safety") else None
     if safety is None or not safety.is_file() or _last_sequence(safety) != seq:
@@ -689,7 +740,9 @@ def _restore_live(archive: Path, key: bytes, performed_by=None):
         runtime.end_switch()
         runtime.resume_writes()
         shutil.rmtree(staging, ignore_errors=True)
-        raise BackupError("طلبات كتابة جارية لم تنتهِ في الوقت المتاح؛ لم تُمس القاعدة. أعد المحاولة")
+        raise BackupError(
+            "طلبات كتابة أو قراءة جارية لم تنتهِ في الوقت المتاح؛ لم تُمس القاعدة. أعد المحاولة"
+        )
     connections.close_all()
     # آخر تسلسل كما تراه القاعدة بالتزاماتها كلها: بعد رجوع كامل يجب أن يُقرأ هو نفسه، وإلا فاتصال
     # من خيط آخر فتح القاعدة أثناء النافذة ويمسك فهرس سجل قديماً فتخفى الالتزامات الأخيرة على كل
@@ -707,28 +760,38 @@ def _restore_live(archive: Path, key: bytes, performed_by=None):
 
     media_target = data_dir / "media"  # دون إنشاء تلقائي؛ paths.media_dir() ينشئ المجلد
     moved: dict[str, Path | None] = {}  # المفتاح موجود = نُحّي بنجاح (القيمة None = لم يكن موجوداً)
-    had = [
-        name
+    try:
+        had = [
+            name
+            for name, path in (
+                ("store.db", live_db),
+                ("store.db-wal", wal_shm[0]),
+                ("store.db-shm", wal_shm[1]),
+                ("settings.json", data_dir / "settings.json"),
+                ("media", media_target),
+            )
+            if path.exists()
+        ]
+        # بصمة ما سيُنحّى (الحجم والوقت): الرجوع يتحقق أن ما عاد هو هو؛ اتصال دخيل يفتح المسار أثناء
+        # النافذة قد يعيد ضبط سجل WAL في مكانه بلا أن يغيبه (5-V2)
+        signatures = {}
         for name, path in (
             ("store.db", live_db),
             ("store.db-wal", wal_shm[0]),
-            ("store.db-shm", wal_shm[1]),
             ("settings.json", data_dir / "settings.json"),
-            ("media", media_target),
-        )
-        if path.exists()
-    ]
-    # بصمة ما سيُنحّى (الحجم والوقت): الرجوع يتحقق أن ما عاد هو هو؛ اتصال دخيل يفتح المسار أثناء
-    # النافذة قد يعيد ضبط سجل WAL في مكانه بلا أن يغيبه (5-V2)
-    signatures = {
-        name: (path.stat().st_size, path.stat().st_mtime_ns)
-        for name, path in (
-            ("store.db", live_db),
-            ("store.db-wal", wal_shm[0]),
-            ("settings.json", data_dir / "settings.json"),
-        )
-        if path.is_file()
-    }
+        ):
+            if path.is_file():
+                st = path.stat()
+                signatures[name] = (st.st_size, st.st_mtime_ns)
+    except OSError as exc:
+        # ملف اختفى بين الفحص والبصمة (اتصال يُغلق فيحذف سجله، 5-Y3): لم يُمس شيء بعد، فخطأ واضح
+        # لا 500 والنافذة تُفتح من جديد
+        shutil.rmtree(staging, ignore_errors=True)
+        runtime.end_switch()
+        runtime.resume_writes()
+        raise BackupError(
+            f"تغيّرت ملفات القاعدة قبل بدء التبديل؛ لم تُمس القاعدة. أعد المحاولة: {exc}"
+        ) from exc
     event_data = {  # يُسجَّل في التشغيل التالي إن قُتلت العملية بعد «تم» (5-U2)
         "backup_id": str(manifest.backup_id),
         "source_path": str(archive),
@@ -897,6 +960,7 @@ def _restore_live(archive: Path, key: bytes, performed_by=None):
     else:
         _unlink_marker(data_dir)
     runtime.end_switch()
+    runtime.require_restart()  # بعد النجاح: «أعد التشغيل» لا «قيد الإغلاق» (N-031)
     connections.close_all()
     if performed_by is not None and not User.objects.filter(pk=performed_by.pk).exists():
         performed_by = None  # المنفّذ من القاعدة السابقة وليس في المستعادة (5-T5)

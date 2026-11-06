@@ -24,7 +24,7 @@ from backend.services import posting
 from . import permissions as P
 from .audit import record
 from .common import IDEMPOTENCY_HEADER, idempotency_key
-from .views_drafts import adjustment_json, count_json, purchase_json, supplier_json
+from .views_drafts import _visible_text, adjustment_json, count_json, purchase_json, supplier_json
 
 
 def _open_shift_id():
@@ -211,8 +211,8 @@ class AdjustmentReverseView(APIView):
 
     def post(self, request, pk):
         mark = alerts.stock_mark()
-        res = posting.reverse_adjustment(
-            request.user, pk, str(request.data.get("reason", "")), idempotency_key(request)
+        res = posting.reverse_adjustment(  # سبب مرئي فقط: `null` كان يصير «None» (3-Y4)
+            request.user, pk, _visible_text(request.data.get("reason")), idempotency_key(request)
         )
         alerts.on_stock_moved_after(mark)
         return Response({"result": res.result, "replayed": res.replayed})
@@ -336,7 +336,7 @@ class RepriceReverseView(APIView):
 
     def post(self, request, pk):
         job = BulkRepriceJob.objects.get(pk=pk)
-        reason = str(request.data.get("reason", ""))
+        reason = _visible_text(request.data.get("reason"))  # اختياري، لكن لا «None» (3-Y4)
         try:
             with transaction.atomic():
                 report = reprice.reverse_report(request.user, job, reason)

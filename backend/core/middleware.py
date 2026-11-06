@@ -11,6 +11,7 @@ import json
 from urllib.parse import urlencode
 
 from django.conf import settings
+from django.db import connections
 from django.http import HttpResponseRedirect, JsonResponse
 
 from . import runtime
@@ -57,17 +58,16 @@ class WriteGateMiddleware:
     def __call__(self, request):
         # يُعدّ الطلب قبل أي فحص (5-X2): الاستعادة تغلق النافذة ثم تنتظر ما اجتاز البوابة قبلها،
         # فلا يفلت طلب فحصنا علمه ثم تأخر. القراءة تُعدّ أيضاً (5-X1): اتصالها أثناء النافذة يمسك
-        # فهرس سجل القاعدة أو يحذفه حين يُغلق. /health لا يُعدّ: يستطلعه المشغّل ولا يمس القاعدة أثناء
-        # التبديل.
+        # فهرس سجل القاعدة أو يحذفه حين يُغلق. و/health كغيره (5-Y2): يفحص التبديل ثم يفتح اتصالاً.
         write = request.method not in SAFE_METHODS
-        counted = not request.path.startswith("/health")
-        if counted:
-            (runtime.begin_write if write else runtime.begin_read)()
+        (runtime.begin_write if write else runtime.begin_read)()
         try:
             return self._handle(request, write)
         finally:
-            if counted:
-                (runtime.end_write if write else runtime.end_read)()
+            # اتصال الطلب يُغلق قبل انتهاء عدّه (5-Y2): Django يغلقه عند `request_finished` بعد
+            # خروجنا، فكانت الاستعادة تظنه منتهياً وهو ما زال مفتوحاً على القاعدة
+            _close_request_connections()
+            (runtime.end_write if write else runtime.end_read)()
 
     def _handle(self, request, write: bool):
         if runtime.restart_required():
@@ -100,6 +100,14 @@ class WriteGateMiddleware:
                 status=503,
             )
         return self.get_response(request)
+
+
+def _close_request_connections() -> None:
+    """يغلق اتصالات هذا الخيط بالقاعدة ما لم تكن داخل معاملة (اختبارات Django تلفّ كل اختبار في
+    معاملة؛ في التشغيل لا معاملة مفتوحة بعد انتهاء العرض). `CONN_MAX_AGE` صفر فلا يُفقد شيء."""
+    for conn in connections.all(initialized_only=True):
+        if not conn.in_atomic_block:
+            conn.close()
 
 
 def _forbidden():

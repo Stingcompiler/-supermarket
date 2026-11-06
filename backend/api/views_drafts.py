@@ -522,7 +522,7 @@ class AdjustmentsView(APIView):
         product = Product.objects.get(pk=request.data.get("product_id"))
         if not product.is_weighed and qty % 1000:
             return _invalid("الصنف غير الموزون يقبل أعداداً صحيحة")
-        note = str(request.data.get("note", "")).strip()
+        note = _visible_text(request.data.get("note"))  # لا «None» ولا حروف لا تُرى (3-Y4)
         if reason == AdjustmentReason.OTHER and not note:
             return _invalid("اكتب السبب في الملاحظة")
         a = Adjustment.objects.create(

@@ -41,8 +41,9 @@ def tick() -> dict | None:
         log.exception("alert cycle failed")
         return None
     finally:
-        runtime.end_write()
+        # الاتصال يُغلق قبل انتهاء العدّ (5-Y2): وإلا ظنّت الاستعادة الدورة منتهية واتصالها مفتوح
         close_old_connections()
+        runtime.end_write()
 
 
 class Scheduler:

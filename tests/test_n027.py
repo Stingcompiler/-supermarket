@@ -61,3 +61,53 @@ def test_a_switch_in_progress_without_a_halt_still_blocks_everything(base):
     runtime.begin_switch()
     assert c.get("/").json()["error"] == "restore_in_progress"
     assert c.get("/api/status/").json()["error"] == "restore_in_progress"
+
+
+# ---------- N-029: بقية 3-X4 ورسالة الرفض أثناء انتظار الاستعادة ----------
+
+
+@pytest.mark.parametrize("reason", ["​", "​ ‌﻿", "⁠ ", " "])
+def test_purchase_return_reason_of_invisible_characters_is_refused(base, reason):
+    owner, sugar, carton = base["users"]["owner"], base["sugar"], base["sugar_carton"]
+    p = _purchase(base, [(sugar, carton, 1_000, 12_000)])
+    P.post_purchase(owner, p.id, "pur")
+    pl = p.lines.get()
+    r = _send(
+        _client(),
+        "post",
+        "/api/purchase-returns/",
+        {
+            "purchase_id": str(p.id),
+            "reason": reason,
+            "lines": [{"purchase_line_id": str(pl.id), "qty_milli": 1_000}],
+        },
+    )
+    assert r.status_code == 422, (repr(reason), r.content)
+    assert not PurchaseReturn.objects.exists()
+
+
+def test_a_visible_reason_with_invisible_padding_is_kept_trimmed(base):
+    owner, sugar, carton = base["users"]["owner"], base["sugar"], base["sugar_carton"]
+    p = _purchase(base, [(sugar, carton, 1_000, 12_000)])
+    P.post_purchase(owner, p.id, "pur")
+    pl = p.lines.get()
+    r = _send(
+        _client(),
+        "post",
+        "/api/purchase-returns/",
+        {
+            "purchase_id": str(p.id),
+            "reason": "​ تالف ​",
+            "lines": [{"purchase_line_id": str(pl.id), "qty_milli": 1_000}],
+        },
+    )
+    assert r.status_code == 201, r.content
+    assert PurchaseReturn.objects.get().reason == "تالف"
+
+
+def test_writes_rejected_while_a_restore_waits_say_restore_in_progress(base):
+    c = _client()
+    runtime.stop_accepting_writes()
+    runtime.begin_switch()  # ترتيب restore_live: النافذة تُغلق ثم يُنتظر الجاري
+    r = _send(c, "post", "/api/suppliers/", {"name": "x"})
+    assert r.status_code == 503 and r.json()["error"] == "restore_in_progress", r.content

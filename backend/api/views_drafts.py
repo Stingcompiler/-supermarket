@@ -4,6 +4,7 @@
 """
 
 import datetime as dt
+import unicodedata
 
 from django.db import transaction
 from django.db.models import Max
@@ -28,6 +29,22 @@ from backend.services.exceptions import InvalidDocument
 
 from . import permissions as P
 from .audit import record
+
+
+def _visible_text(value) -> str:
+    """النص بلا ما لا يُرى في طرفيه، أو "" إن لم يكن نصاً أو لم يبقَ فيه حرف مرئي."""
+    if not isinstance(value, str):
+        return ""
+
+    def invisible(ch: str) -> bool:
+        return ch.isspace() or unicodedata.category(ch) in ("Cf", "Cc", "Zs", "Zl", "Zp")
+
+    start, end = 0, len(value)
+    while start < end and invisible(value[start]):
+        start += 1
+    while end > start and invisible(value[end - 1]):
+        end -= 1
+    return value[start:end]
 
 
 def _invalid(msg: str, status: int = 422):
@@ -287,9 +304,9 @@ class PurchaseReturnsView(APIView):
         purchase = Purchase.objects.get(pk=request.data.get("purchase_id"))
         if purchase.status != DocumentStatus.POSTED:
             return _invalid("المرتجع من فاتورة شراء معتمدة فقط")
-        reason = request.data.get("reason")
-        # نص غير فارغ فقط: `null` كان يصير النص «None» فيجتاز الإلزام (3-W4)
-        reason = reason.strip() if isinstance(reason, str) else ""
+        # نص غير فارغ فقط: `null` كان يصير النص «None» فيجتاز الإلزام (3-W4)، وحروف لا تُرى (عرض
+        # صفري، علامات اتجاه) تُعدّ فراغاً (3-X4)
+        reason = _visible_text(request.data.get("reason"))
         if not reason:
             return _invalid("سبب المرتجع إلزامي")
         lines = request.data.get("lines") or []

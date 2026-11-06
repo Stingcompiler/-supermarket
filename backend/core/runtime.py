@@ -32,10 +32,11 @@ def stop_accepting_writes() -> None:
 def resume_writes() -> None:
     """استئناف الكتابة يعني أن العملية سليمة، فيُطفئ معه طلب إعادة التشغيل (لا يُستدعى بعد رجوع
     ناقص إلا في تشغيل جديد)."""
-    global _accepting_writes, _restart_required
+    global _accepting_writes, _restart_required, _restart_reason
     with _lock:
         _accepting_writes = True
         _restart_required = False
+        _restart_reason = None
 
 
 def accepting_writes() -> bool:
@@ -142,16 +143,26 @@ def switching() -> bool:
 _restart_required = False
 
 
-def require_restart() -> None:
-    """جزء من الحالة السابقة ما زال في المجلد الجانبي: النافذة تبقى مغلقة والكتابة موقوفة، وكل طلب
-    يقول «أعد التشغيل» حتى يستكمل التشغيل التالي الرجوع من العلامة."""
-    global _restart_required
+RESTART_RECOVERY = "recovery"  # رجوع ناقص بعد استعادة فاشلة: التشغيل التالي يستكمله
+RESTART_RESTORED = "restored"  # استعادة ناجحة: التشغيل التالي يعمل على المستعادة بمعرّف جديد
+_restart_reason: str | None = None
+
+
+def require_restart(reason: str = RESTART_RECOVERY) -> None:
+    """النافذة تبقى مغلقة والكتابة موقوفة، وكل طلب يقول «أعد التشغيل». السبب يُبلَّغ للواجهة:
+    رجوع ناقص بعد فشل (جزء من الحالة السابقة ما زال في الجانبي) أو نجاح يلزمه تشغيل جديد (5-Z2)."""
+    global _restart_required, _restart_reason
     with _lock:
         _restart_required = True
+        _restart_reason = reason
 
 
 def restart_required() -> bool:
     return _restart_required
+
+
+def restart_reason() -> str | None:
+    return _restart_reason if _restart_required else None
 
 
 # ---------- الوضع: متجر أو قراءة نسخة (وضع المدير) ----------

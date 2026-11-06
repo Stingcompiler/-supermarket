@@ -22,6 +22,7 @@
   "offline.restarted": "The local server restarted. Reload the page.",
   "restart.title": "Restart the app",
   "restart.body": "The restore failed and the previous state was not fully put back. Close the app and open it again to finish automatically; nothing is recorded until then.",
+  "restart.body_restored": "The restore completed. Close the app and open it again to start working on the restored data; nothing is recorded until then.",
   "print.title": "Test receipt",
   "print.printer": "Printer",
   "print.noPrinters": "No printer is configured on this computer.",

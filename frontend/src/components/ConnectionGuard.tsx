@@ -5,10 +5,11 @@ import { Button } from "./Button";
 import { PosterBackground } from "./ui";
 
 /** يكتشف انقطاع الخادم المحلي ويغطي الشاشة؛ لا يُعلن نجاح أي عملية غير مؤكدة. ويغطيها كذلك حين
- * يطلب الخادم إعادة التشغيل بعد استعادة لم يكتمل الرجوع عنها (N-025): لا عملية قبل ذلك. */
+ * يطلب الخادم إعادة التشغيل: بعد استعادة ناجحة (تشغيل جديد على المستعادة) أو بعد استعادة لم يكتمل
+ * الرجوع عنها (N-025): لا عملية قبل ذلك. النجاح لا يُسمّى فشلاً (5-Z2). */
 export function ConnectionGuard({ children }: { children: ReactNode }) {
   const [down, setDown] = useState<string | null>(null);
-  const [restart, setRestart] = useState(false);
+  const [restart, setRestart] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const failures = useRef(0);
 
@@ -29,7 +30,8 @@ export function ConnectionGuard({ children }: { children: ReactNode }) {
   }, [check]);
 
   useEffect(() => {
-    const onRestart = () => setRestart(true);
+    const onRestart = (e: Event) =>
+      setRestart((e as CustomEvent<unknown>).detail === "restored" ? "restored" : "recovery");
     window.addEventListener(RESTART_REQUIRED_EVENT, onRestart);
     return () => window.removeEventListener(RESTART_REQUIRED_EVENT, onRestart);
   }, []);
@@ -38,7 +40,9 @@ export function ConnectionGuard({ children }: { children: ReactNode }) {
     return (
       <PosterBackground>
         <h1 className="poster-title">{t("restart.title")}</h1>
-        <p className="poster-sub">{t("restart.body")}</p>
+        <p className="poster-sub">
+          {t(restart === "restored" ? "restart.body_restored" : "restart.body")}
+        </p>
       </PosterBackground>
     );
   }

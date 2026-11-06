@@ -76,12 +76,19 @@ class WriteGateMiddleware:
             # الحقيقي يبقي النافذة مغلقة (5-W3): الصفحة وملفاتها ومسارات الواجهة تُخدم (لا تمس
             # القاعدة) لتعرض الواجهة رسالة «أعد التشغيل» بعد إعادة تحميلها، و`/api/` يُرفض
             if request.path.startswith("/api/"):
+                reason = runtime.restart_reason()
+                if reason == runtime.RESTART_RESTORED:  # نجاح لا فشل (5-Z2)
+                    detail = (
+                        "اكتملت الاستعادة؛ أغلق التطبيق وأعد تشغيله لتبدأ العمل على البيانات "
+                        "المستعادة."
+                    )
+                else:
+                    detail = (
+                        "تعذّر جزء من إعادة الحالة السابقة بعد استعادة فاشلة؛ "
+                        "أغلق التطبيق وأعد تشغيله ليُستكمل آلياً."
+                    )
                 return JsonResponse(
-                    {
-                        "error": "restart_required",
-                        "detail": "تعذّر جزء من إعادة الحالة السابقة بعد استعادة فاشلة؛ "
-                        "أغلق التطبيق وأعد تشغيله ليُستكمل آلياً.",
-                    },
+                    {"error": "restart_required", "reason": reason, "detail": detail},
                     status=503,
                 )
             return self.get_response(request)

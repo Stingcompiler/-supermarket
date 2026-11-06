@@ -59,8 +59,9 @@ export async function http<T>(path: string, opts: Opts = {}): Promise<T> {
   if (!resp.ok) {
     const detail = typeof body.detail === "string" ? body.detail : firstFieldError(body);
     if (resp.status === 503 && body.error === "restart_required") {
-      // رجوع ناقص بعد استعادة فاشلة: كل الشاشات تُغطّى برسالة «أعد التشغيل» (ConnectionGuard)
-      window.dispatchEvent(new CustomEvent(RESTART_REQUIRED_EVENT));
+      // كل الشاشات تُغطّى برسالة «أعد التشغيل» (ConnectionGuard)؛ السبب: استعادة ناجحة أو رجوع
+      // ناقص بعد فاشلة (5-Z2)
+      window.dispatchEvent(new CustomEvent(RESTART_REQUIRED_EVENT, { detail: body.reason }));
     }
     throw new HttpError(detail || `HTTP ${resp.status}`, resp.status, body);
   }

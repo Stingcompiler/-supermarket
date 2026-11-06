@@ -204,6 +204,7 @@ def _extract_members(plain: bytes, manifest: Manifest, staging: Path) -> Extract
                     raise CorruptArchiveError(f"بصمة الملف لا تطابق: {name}")
                 target.parent.mkdir(parents=True, exist_ok=True)
                 target.write_bytes(data)
+                _fsync_path(target)  # ما يُوضع في مكانه لاحقاً يجب أن يكون على القرص فعلاً (5-Z5)
                 seen.add(name)
     except tarfile.TarError as exc:
         raise CorruptArchiveError("حمولة النسخة تالفة") from exc
@@ -263,6 +264,8 @@ INFLIGHT_WAIT_S = 10.0  # انتظار الطلبات الجارية بعد إغ
 _RESTORE_LOCK = threading.Lock()  # استعادة واحدة في العملية (5-X4)
 IN_PROGRESS = ".restore-in-progress.json"
 TMP_DIR = ".restore-tmp"  # ملف العلامة المؤقت قبل استبداله ذرّياً (5-Y1)
+MARKER_COPY = ".restore-marker-copy.json"  # نسخة العلامة داخل الجانبي: تحكي إن تلفت الأصلية (5-Z4)
+RESTORING_SUFFIX = ".restoring"  # القاعدة المُعادة من نسخة الأمان قبل استبدالها ذرّياً (5-Z1)
 STAGE_ASIDE, STAGE_PLACING, STAGE_DONE = "aside", "placing", "done"
 ASIDE_NAME = re.compile(r"^\.restore-previous-\d{8}-\d{6}$")
 # ترتيب الإرجاع من المجلد الجانبي: القاعدة آخراً، فما دامت غائبة فالاسترداد لم يكتمل ويُستأنف
@@ -364,23 +367,43 @@ def _write_marker(
         data["seq"] = seq  # (5-X1)
     if safety is not None:
         data["safety"] = str(safety)
-    # كتابة ذرّية (5-Y1): ملف مؤقت ثم `fsync` ثم استبدال؛ انقطاع التيار أثناءها يُبقي العلامة السابقة
-    # سليمة بدل ملف ممزق يوقف التشغيل دائماً
-    # الملف المؤقت بالاسم نفسه في مجلد فرعي (الاستبدال ذرّي على القرص نفسه)
-    marker = data_dir / IN_PROGRESS
+    text = json.dumps(data)
+    # نسخة داخل الجانبي أولاً: إن تلفت العلامة الأصلية (قرص) حكت النسخة المرحلة بدل التخمين (5-Z4).
+    # تُكتب قبل الأصلية: ادعاء مرحلة أبعد آمن (الرجوع يستبدل ما في مكانه، و«تم» لا تُكتب إلا بعد
+    # وضع كل شيء)، وادعاء مرحلة أقرب قد يُبقي ملفاً جديداً مكانه
+    aside_dir = data_dir / aside_name
+    if aside_dir.is_dir():
+        _atomic_write_text(data_dir, aside_dir / MARKER_COPY, text)
+    _atomic_write_text(data_dir, data_dir / IN_PROGRESS, text)
+
+
+def _fsync_path(path: Path) -> None:
+    """يثبّت ملفاً أو مجلداً على القرص (5-Z5). أنظمة ترفض `fsync` لمجلد أو ملف: يُسجَّل ولا يوقف،
+    فالاستبدال يبقى ذرّياً."""
+    try:
+        fd = os.open(path, os.O_RDONLY)
+    except OSError as exc:
+        log.warning("fsync open failed for %s: %s", path, exc)
+        return
+    try:
+        os.fsync(fd)
+    except OSError as exc:
+        log.warning("fsync failed for %s: %s", path, exc)
+    finally:
+        os.close(fd)
+
+
+def _atomic_write_text(data_dir: Path, target: Path, text: str) -> None:
+    """كتابة ذرّية (5-Y1): ملف مؤقت بالاسم نفسه في مجلد فرعي (الاستبدال ذرّي على القرص نفسه) ثم
+    `fsync` ثم استبدال ثم `fsync` للمجلد؛ انقطاع التيار أثناءها يُبقي الملف السابق سليماً بدل ملف
+    ممزق يوقف التشغيل دائماً."""
     tmp_dir = data_dir / TMP_DIR
     tmp_dir.mkdir(exist_ok=True)
-    tmp = tmp_dir / IN_PROGRESS
-    tmp.write_text(json.dumps(data), encoding="utf-8")
-    try:
-        fd = os.open(tmp, os.O_RDONLY)
-        try:
-            os.fsync(fd)
-        finally:
-            os.close(fd)
-    except OSError as exc:  # بعض الأنظمة ترفض fsync لملف: الاستبدال يبقى ذرّياً
-        log.warning("marker fsync failed: %s", exc)
-    os.replace(tmp, marker)
+    tmp = tmp_dir / target.name
+    tmp.write_text(text, encoding="utf-8")
+    _fsync_path(tmp)
+    os.replace(tmp, target)
+    _fsync_path(target.parent)
     try:
         tmp_dir.rmdir()
     except OSError:
@@ -404,11 +427,11 @@ def _unlink_marker(data_dir: Path) -> bool:
 
 
 def _read_marker(
-    marker: Path,
+    marker: Path, base_dir: Path | None = None
 ) -> tuple[Path | None, str | None, set | None, dict | None, dict]:
     """(المجلد الجانبي إن كان اسمه بالصيغة المتوقعة، المرحلة أو None لعلامة قديمة بلا مرحلة،
     عناصر الحالة السابقة أو None إن لم تُسجَّل، بيانات حدث الاستعادة أو None، {seq, safety}).
-    لا يُقبل اسم من خارج الصيغة (5-S3)."""
+    لا يُقبل اسم من خارج الصيغة (5-S3). `base_dir`: مجلد البيانات حين تُقرأ النسخة من داخل الجانبي."""
     none = (None, None, None, None, {"seq": None, "safety": None})
     try:
         data = json.loads(marker.read_text(encoding="utf-8"))
@@ -433,7 +456,8 @@ def _read_marker(
         isinstance(v, (str, type(None))) for v in event.values()
     ):
         event = None
-    return marker.parent / name, stage, set(had) if had is not None else None, event, extra
+    aside = (base_dir or marker.parent) / name
+    return aside, stage, set(had) if had is not None else None, event, extra
 
 
 # أحداث استعادة اكتملت ثم قُتلت العملية قبل تسجيلها؛ تُسجَّل بعد الترحيل (`record_pending_events`)
@@ -573,14 +597,16 @@ def recover_interrupted() -> str:
     # فك مرحلي قُطع قبل أي مساس بالحي (لا علامة بعد): بقية عابرة تُزال دائماً
     shutil.rmtree(data_dir / ".restore-staging", ignore_errors=True)
     shutil.rmtree(data_dir / TMP_DIR, ignore_errors=True)
+    live_db = paths.db_path()
+    Path(str(live_db) + RESTORING_SUFFIX).unlink(missing_ok=True)  # إعادة من نسخة الأمان قُطعت
     if not marker.is_file():
         return "clean"
     aside, stage, had, event, extra = _read_marker(marker)
-    live_db = paths.db_path()
     if aside is None:
-        # علامة لا تُقرأ (ممزقة قبل D-152 أو معطوبة): المجلدات الجانبية بالصيغة الصارمة هي الدليل
-        # (5-Y1). جانبي فارغ بقيةٌ تُزال؛ لا شيء يُستعاد → العلامة بقية تُزال؛ جانبي واحد فيه شيء →
-        # رجوع كامل منه كمرحلة «وضع».
+        # علامة لا تُقرأ (معطوبة، أو ممزقة من إصدار قبل D-152): المجلدات الجانبية بالصيغة الصارمة
+        # هي الدليل (5-Y1). جانبي فارغ بقيةٌ تُزال؛ لا شيء يُستعاد → العلامة بقية تُزال. وإلا فالنسخة
+        # داخل أحدث جانبي تحكي المرحلة (5-Z4)؛ ولا نسخة → توقف واضح ولا يُمس شيء: التخمين كان يخلط
+        # القاعدة القديمة بإعدادات جديدة أو يترك بيعاً في الجانبي
         dirs = [p for p in data_dir.iterdir() if p.is_dir() and ASIDE_NAME.match(p.name)]
         for p in dirs:
             if not any(p.iterdir()):
@@ -591,9 +617,18 @@ def recover_interrupted() -> str:
                 _no_database(None)
             _unlink_marker(data_dir)
             return "clean"
-        if len(candidates) == 1:
-            aside, stage, had = candidates[0], STAGE_PLACING, None
-            log.warning("unreadable restore marker; recovering from %s", aside)
+        newest = max(candidates, key=lambda p: p.name)
+        copy = newest / MARKER_COPY
+        if copy.is_file():
+            aside, stage, had, event, extra = _read_marker(copy, data_dir)
+        if aside != newest or stage is None:
+            raise BackupError(
+                "علامة الاستعادة لا تُقرأ ولا نسختها في المجلد الجانبي؛ لا تستعمل التطبيق قبل "
+                f"التحقق. لم يُمس شيء: ما في مكان القاعدة باقٍ، والحالة السابقة أو جزء منها في: "
+                f"{newest}؛ ونسخة الأمان المأخوذة قبل الاستعادة في: {paths.backups_dir()}. بعد "
+                f"التأكد مما تريد العمل عليه احذف العلامة {marker} أو استعد من نسخة"
+            )
+        log.warning("unreadable restore marker; stage %s read from its copy in %s", stage, aside)
     if stage == STAGE_DONE:
         if aside is not None:
             shutil.rmtree(aside, ignore_errors=True)
@@ -640,6 +675,8 @@ def recover_interrupted() -> str:
             f"الحالة السابقة في: {aside}"
         )
     from_safety = _recover_commits_from_safety(live_db, extra)
+    if aside is not None:
+        (aside / MARKER_COPY).unlink(missing_ok=True)  # أدّت دورها؛ ليست من الحالة السابقة
     leftovers = aside is not None and aside.is_dir() and any(aside.iterdir())
     if not _unlink_marker(data_dir):  # الجانبي ما زال كاملاً: توقف لا تشغيل بعلامة قديمة
         raise BackupError(
@@ -681,9 +718,24 @@ def _recover_commits_from_safety(live_db: Path, extra: dict) -> bool:
     for leftover in _db_files(live_db).values():
         if leftover != live_db:
             leftover.unlink(missing_ok=True)
-    shutil.copyfile(safety, live_db)  # التطبيق غير شاغل: نسخ محقَّق كما في `upgrade._restore`
-    if _last_sequence(live_db) != seq:
+    # ملف مؤقت بجوار القاعدة ثم فحص سلامة ثم استبدال ذرّي (5-Z1): انقطاع التيار أثناء النسخ كان يترك
+    # قاعدة معطوبة في مكانها يقبلها التشغيل التالي لأن التسلسل وحده كان يُفحص
+    tmp = Path(str(live_db) + RESTORING_SUFFIX)
+    tmp.unlink(missing_ok=True)
+    shutil.copyfile(safety, tmp)
+    _fsync_path(tmp)
+    try:
+        check_integrity(tmp)
+    except CorruptArchiveError as exc:
+        tmp.unlink(missing_ok=True)
+        raise BackupError(
+            f"تعذّرت إعادة القاعدة من نسخة الأمان (وصلت تالفة)؛ لا تستعمل التطبيق: {exc}"
+        ) from exc
+    if _last_sequence(tmp) != seq:
+        tmp.unlink(missing_ok=True)
         raise BackupError("تعذّرت إعادة القاعدة من نسخة الأمان؛ لا تستعمل التطبيق")
+    os.replace(tmp, live_db)
+    _fsync_path(live_db.parent)
     log.warning("restored database lacked its last commits; put back from safety copy %s", safety)
     return True
 
@@ -829,6 +881,7 @@ def _restore_live(archive: Path, key: bytes, performed_by=None):
                 # إزالته لانتقلت الوسائط الجديدة إلى media/media/
                 media_target.rmdir()  # غير فارغ → OSError → رجوع كامل
             _rename_only(ex.media_dir, media_target, "الوسائط الجديدة إلى مكانها")
+        _fsync_path(data_dir)  # الأسماء الجديدة على القرص قبل إعلان «تم» (5-Z5)
         # مرحلة «تم» قبل التنظيف: قتل أثناء حذف الجانبي لا يعود إلى قاعدة قديمة ناقصة (5-T2)
         _write_marker(data_dir, aside.name, stamp, STAGE_DONE, had, event_data, **marker_kw)
     except BaseException as exc:
@@ -953,24 +1006,34 @@ def _restore_live(archive: Path, key: bytes, performed_by=None):
         runtime.resume_writes()
         raise BackupError(f"فشلت الاستعادة وأُعيدت الحالة السابقة: {exc}") from exc
     shutil.rmtree(staging, ignore_errors=True)
+    # «أعد التشغيل» لنجاح (N-031، 5-Z2) قبل فتح النافذة: لا طلب يصل إلى عرض بينهما (5-Z6)
+    runtime.require_restart(runtime.RESTART_RESTORED)
+    runtime.end_switch()
+    connections.close_all()
+    if performed_by is not None and not User.objects.filter(pk=performed_by.pk).exists():
+        performed_by = None  # المنفّذ من القاعدة السابقة وليس في المستعادة (5-T5)
+    # السجل قبل حذف العلامة (5-Z3): انقطاع بينهما كان يُضيعه؛ الآن العلامة «تم» تحمل بياناته
+    # فيسجّله التشغيل التالي، والمعرّفان يمنعان التكرار
+    try:
+        event = RestoreEvent.objects.create(
+            backup_id=manifest.backup_id,
+            source_path=str(archive),
+            performed_by=performed_by,
+            previous_run_id=previous_run,
+            safety_copy_path=str(safety) if safety.exists() else "",
+            result="restored",
+            detail=f"last_sequence={manifest.last_sequence}; requires_restart",
+        )
+    except Exception as exc:
+        log.exception("restore completed but its event could not be recorded now")
+        raise BackupError(
+            "اكتملت الاستعادة لكن تعذّر تسجيلها الآن؛ تُسجَّل عند التشغيل التالي. "
+            f"أغلق التطبيق وأعد تشغيله: {exc}"
+        ) from exc
     shutil.rmtree(aside, ignore_errors=True)
     if aside.exists():
         # بقية لم تُحذف (ملف مفتوح): العلامة بمرحلة «تم» تبقى فيكمل التشغيل التالي التنظيف
         log.warning("side folder could not be removed fully; next start cleans up: %s", aside)
     else:
         _unlink_marker(data_dir)
-    runtime.end_switch()
-    runtime.require_restart()  # بعد النجاح: «أعد التشغيل» لا «قيد الإغلاق» (N-031)
-    connections.close_all()
-    if performed_by is not None and not User.objects.filter(pk=performed_by.pk).exists():
-        performed_by = None  # المنفّذ من القاعدة السابقة وليس في المستعادة (5-T5)
-    event = RestoreEvent.objects.create(
-        backup_id=manifest.backup_id,
-        source_path=str(archive),
-        performed_by=performed_by,
-        previous_run_id=previous_run,
-        safety_copy_path=str(safety) if safety.exists() else "",
-        result="restored",
-        detail=f"last_sequence={manifest.last_sequence}; requires_restart",
-    )
     return event

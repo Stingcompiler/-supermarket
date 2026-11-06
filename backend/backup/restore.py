@@ -369,12 +369,53 @@ def _write_marker(
         data["safety"] = str(safety)
     text = json.dumps(data)
     # نسخة داخل الجانبي أولاً: إن تلفت العلامة الأصلية (قرص) حكت النسخة المرحلة بدل التخمين (5-Z4).
-    # تُكتب قبل الأصلية: ادعاء مرحلة أبعد آمن (الرجوع يستبدل ما في مكانه، و«تم» لا تُكتب إلا بعد
-    # وضع كل شيء)، وادعاء مرحلة أقرب قد يُبقي ملفاً جديداً مكانه
+    # تُكتب قبل الأصلية: ادعاء مرحلة أقرب قد يُبقي ملفاً جديداً مكانه، وادعاء مرحلة أبعد آمن ما دام
+    # التبديل يمضي («تم» لا تُكتب إلا بعد وضع كل شيء). لكن إن فشل استبدال الأصلية ورُجع عن التبديل
+    # بقيت النسخة تحكي ما لم يحدث، فالرجوع يطابقها بالأصلية (`_sync_marker_copy`، 5-AA1)
     aside_dir = data_dir / aside_name
     if aside_dir.is_dir():
         _atomic_write_text(data_dir, aside_dir / MARKER_COPY, text)
     _atomic_write_text(data_dir, data_dir / IN_PROGRESS, text)
+
+
+def _sync_marker_copy(data_dir: Path, aside: Path) -> None:
+    """بعد رجوع في العملية نفسها: النسخة تطابق الأصلية، وإن لم تُقرأ الأصلية تُحذف النسخة (فلا تحكي
+    «تم» عن استعادة رُجع عنها وتجعل التشغيل التالي يحذف الجانبي وفيه القاعدة القديمة، 5-AA1)."""
+    if not aside.is_dir():
+        return
+    copy = aside / MARKER_COPY
+    marker = data_dir / IN_PROGRESS
+    text = None
+    if marker.is_file() and _read_marker(marker)[0] is not None:
+        text = marker.read_text(encoding="utf-8")
+    if text is None:
+        copy.unlink(missing_ok=True)
+        return
+    if copy.is_file() and copy.read_text(encoding="utf-8") == text:
+        return
+    _atomic_write_text(data_dir, copy, text)
+
+
+def _read_copy(aside: Path, data_dir: Path):
+    """نسخة العلامة داخل جانبي إن وُجدت وقُرئت وسمّت المجلد نفسه، وإلا None."""
+    copy = aside / MARKER_COPY
+    if not copy.is_file():
+        return None
+    parsed = _read_marker(copy, data_dir)
+    if parsed[0] != aside or parsed[1] is None:
+        return None
+    return parsed
+
+
+def _remove_copy_only_side_folders(data_dir: Path) -> None:
+    """جانبي لا يحوي إلا نسخة العلامة بقيةُ قطعٍ بين كتابة النسخة وكتابة الأصلية؛ لا حالة فيه، ولو
+    بقي وكان اسمه أحدث (ساعة متقدمة) اتُّبعت نسخته بدل الجانبي الحقيقي عند علامة معطوبة (5-AA2)."""
+    for p in data_dir.iterdir():
+        if not (p.is_dir() and ASIDE_NAME.match(p.name)):
+            continue
+        names = [c.name for c in p.iterdir()]
+        if names == [MARKER_COPY]:
+            shutil.rmtree(p, ignore_errors=True)
 
 
 def _fsync_path(path: Path) -> None:
@@ -600,33 +641,43 @@ def recover_interrupted() -> str:
     live_db = paths.db_path()
     Path(str(live_db) + RESTORING_SUFFIX).unlink(missing_ok=True)  # إعادة من نسخة الأمان قُطعت
     if not marker.is_file():
+        _remove_copy_only_side_folders(data_dir)  # قطع بين النسخة والعلامة: لا حالة فيه (5-AA2)
         return "clean"
     aside, stage, had, event, extra = _read_marker(marker)
     if aside is None:
         # علامة لا تُقرأ (معطوبة، أو ممزقة من إصدار قبل D-152): المجلدات الجانبية بالصيغة الصارمة
-        # هي الدليل (5-Y1). جانبي فارغ بقيةٌ تُزال؛ لا شيء يُستعاد → العلامة بقية تُزال. وإلا فالنسخة
-        # داخل أحدث جانبي تحكي المرحلة (5-Z4)؛ ولا نسخة → توقف واضح ولا يُمس شيء: التخمين كان يخلط
-        # القاعدة القديمة بإعدادات جديدة أو يترك بيعاً في الجانبي
+        # هي الدليل (5-Y1). جانبي فارغ أو لا يحوي إلا النسخة بقيةٌ تُزال؛ لا شيء يُستعاد → العلامة
+        # بقية تُزال. وإلا فالجانبي الحقيقي هو الذي تسمّيه نسخةٌ صالحة بداخله لا الأحدث اسماً (بقية
+        # رجوع ناقص قديم قد تحمل اسماً أحدث بساعة متقدمة، 5-AA3)؛ نسخة واحدة صالحة تحكي المرحلة
+        # (5-Z4)، ولا نسخة أو أكثر من واحدة → توقف واضح يسمّي كل المجلدات ولا يقترح حذف شيء: التخمين
+        # كان يخلط القاعدة القديمة بإعدادات جديدة أو يترك بيعاً في الجانبي
+        _remove_copy_only_side_folders(data_dir)
         dirs = [p for p in data_dir.iterdir() if p.is_dir() and ASIDE_NAME.match(p.name)]
         for p in dirs:
             if not any(p.iterdir()):
                 p.rmdir()
-        candidates = [p for p in dirs if p.exists()]
+        candidates = sorted(p for p in dirs if p.exists())
         if not candidates:
             if not live_db.exists():
                 _no_database(None)
             _unlink_marker(data_dir)
             return "clean"
-        newest = max(candidates, key=lambda p: p.name)
-        copy = newest / MARKER_COPY
-        if copy.is_file():
-            aside, stage, had, event, extra = _read_marker(copy, data_dir)
-        if aside != newest or stage is None:
+        readable = [c for c in (_read_copy(p, data_dir) for p in candidates) if c is not None]
+        if len(readable) != 1:
             raise BackupError(
-                "علامة الاستعادة لا تُقرأ ولا نسختها في المجلد الجانبي؛ لا تستعمل التطبيق قبل "
-                f"التحقق. لم يُمس شيء: ما في مكان القاعدة باقٍ، والحالة السابقة أو جزء منها في: "
-                f"{newest}؛ ونسخة الأمان المأخوذة قبل الاستعادة في: {paths.backups_dir()}. بعد "
-                f"التأكد مما تريد العمل عليه احذف العلامة {marker} أو استعد من نسخة"
+                "علامة الاستعادة لا تُقرأ ولا نسخة صالحة واحدة لها في المجلدات الجانبية؛ لا تستعمل "
+                "التطبيق ولا تحذف شيئاً. ما في مكان القاعدة باقٍ، والحالة السابقة أو جزء منها في: "
+                f"{'، '.join(str(p) for p in candidates)}؛ ونسخة الأمان المأخوذة قبل الاستعادة في: "
+                f"{paths.backups_dir()}. راجع الدعم بهذه المسارات"
+            )
+        aside, stage, had, event, extra = readable[0]
+        if stage == STAGE_DONE and not live_db.exists():
+            # «تم» تعني قاعدة جديدة في مكانها؛ غيابها يكذّب النسخة (رجوع ناقص لم يطابقها): لا حذف
+            # للجانبي وفيه القاعدة القديمة (5-AA1)
+            raise BackupError(
+                "نسخة علامة الاستعادة تقول إن الاستعادة اكتملت لكن قاعدة البيانات غائبة من مكانها؛ "
+                f"لا تستعمل التطبيق ولا تحذف شيئاً. المجلد الجانبي: {aside}؛ ونسخة الأمان المأخوذة "
+                f"قبل الاستعادة في: {paths.backups_dir()}. راجع الدعم بهذه المسارات"
             )
         log.warning("unreadable restore marker; stage %s read from its copy in %s", stage, aside)
     if stage == STAGE_DONE:
@@ -774,6 +825,7 @@ def _restore_live(archive: Path, key: bytes, performed_by=None):
     manifest = inspect(archive)
     _check_schema(manifest)
     check_space(data_dir, manifest)
+    _remove_copy_only_side_folders(data_dir)  # بقية قطع سابق في العملية نفسها (5-AA2)
     staging = data_dir / ".restore-staging"
     ex = extract(archive, key, staging)  # يفشل هنا قبل أي مساس بالقاعدة الحية
 
@@ -951,6 +1003,10 @@ def _restore_live(archive: Path, key: bytes, performed_by=None):
                 st = places[n].stat()
                 if (st.st_size, st.st_mtime_ns) != signatures[n]:
                     problems.append(f"{n} تغيّر أثناء الاستعادة")
+        if marker_written:
+            # النسخة قد تحكي «تم» (كُتبت قبل أصلية فشل استبدالها): تُطابَق بالأصلية فلا يحذف التشغيل
+            # التالي الجانبي وفيه القاعدة القديمة إن تلفت الأصلية بعد رجوع ناقص (5-AA1)
+            step(lambda: _sync_marker_copy(data_dir, aside))
         # يُفحص ولو كانت مشكلات أخرى (5-W1: الدخيل الماسك قد يسبب هو مشكلة ثانية)، لكن فقط وقاعدتنا
         # في مكانها وعلامةٌ مكتوبة تحكي للتشغيل التالي أين البيانات (5-W2)؛ قراءة فاشلة = غير مطابق
         if (
@@ -1030,6 +1086,8 @@ def _restore_live(archive: Path, key: bytes, performed_by=None):
             "اكتملت الاستعادة لكن تعذّر تسجيلها الآن؛ تُسجَّل عند التشغيل التالي. "
             f"أغلق التطبيق وأعد تشغيله: {exc}"
         ) from exc
+    # ترتيب الحذف داخل الجانبي غير مضمون: قطع أثناء التنظيف مع تلف الأصلية بعد حذف النسخة → توقف
+    # واضح لا تخمين (حد موثّق في D-153/D-154)
     shutil.rmtree(aside, ignore_errors=True)
     if aside.exists():
         # بقية لم تُحذف (ملف مفتوح): العلامة بمرحلة «تم» تبقى فيكمل التشغيل التالي التنظيف

@@ -638,7 +638,7 @@
   "صلاحية غير معروفة: {0}": "Unknown permission: {0}",
   "عضو غير مسموح (رابط/جهاز): {0}": "Member not allowed (link/device): {0}",
   "عكس {0}: {1}": "Reversal of {0}: {1}",
-  "علامة الاستعادة لا تُقرأ ولا نسختها في المجلد الجانبي؛ لا تستعمل التطبيق قبل التحقق. لم يُمس شيء: ما في مكان القاعدة باقٍ، والحالة السابقة أو جزء منها في: {0}؛ ونسخة الأمان المأخوذة قبل الاستعادة في: {1}. بعد التأكد مما تريد العمل عليه احذف العلامة {2} أو استعد من نسخة": "The restore marker cannot be read and neither can its copy in the side folder; do not use the app before checking. Nothing was touched: what is in the database's place remains, and the previous state or part of it is in: {0}; the safety copy taken before the restore is in: {1}. Once you know which one you want to work on, delete the marker {2} or restore from a backup",
+  "علامة الاستعادة لا تُقرأ ولا نسخة صالحة واحدة لها في المجلدات الجانبية؛ لا تستعمل التطبيق ولا تحذف شيئاً. ما في مكان القاعدة باقٍ، والحالة السابقة أو جزء منها في: {0}؛ ونسخة الأمان المأخوذة قبل الاستعادة في: {1}. راجع الدعم بهذه المسارات": "The restore marker cannot be read and no single valid copy of it exists in the side folders; do not use the app and do not delete anything. What is in the database's place remains, and the previous state or part of it is in: {0}; the safety copy taken before the restore is in: {1}. Contact support with these paths",
   "عملية لاحقة غيّرت أسعاراً من هذه؛ اعكس اللاحقة أولاً: {0}": "A later repricing changed some of these prices; reverse that one first: {0}",
   "عن الفاتورة: {0}": "For invoice: {0}",
   "فحص سلامة القاعدة فشل: {0}": "Database integrity check failed: {0}",
@@ -656,6 +656,7 @@
   "ملف غير مذكور في manifest: {0}": "File not listed in the manifest: {0}",
   "ملفات ناقصة في النسخة: {0}": "Files missing from the backup: {0}",
   "نسخة الأمان قبل الاستعادة معطوبة؛ لا تستعمل التطبيق: {0}": "The safety copy taken before the restore is corrupt; do not use the app: {0}",
+  "نسخة علامة الاستعادة تقول إن الاستعادة اكتملت لكن قاعدة البيانات غائبة من مكانها؛ لا تستعمل التطبيق ولا تحذف شيئاً. المجلد الجانبي: {0}؛ ونسخة الأمان المأخوذة قبل الاستعادة في: {1}. راجع الدعم بهذه المسارات": "The restore marker's copy says the restore completed but the database is missing from its place; do not use the app and do not delete anything. Side folder: {0}; the safety copy taken before the restore is in: {1}. Contact support with these paths",
   "نظام غير مدعوم: {0}": "Unsupported system: {0}",
   "وسيلة دفع غير معروفة: {0}": "Unknown payment method: {0}"
  }

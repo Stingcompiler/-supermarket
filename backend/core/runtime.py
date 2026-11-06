@@ -42,63 +42,75 @@ def accepting_writes() -> bool:
     return _accepting_writes
 
 
-# ---------- طلبات الكتابة الجارية: الاستعادة تنتظرها قبل لقطة الأمان (5-W5) ----------
-_writes_by_thread: dict[int, int] = {}
+# ---------- الطلبات الجارية: الاستعادة تنتظرها قبل لقطة الأمان (5-W5، 5-X1) ----------
+# لكل خيط رصّة حِقَب الطلبات الجارية (كتابةً وقراءةً على حدة): طلب بدأ في حقبة أسبق من حقبة
+# التبديل الحالية هو ما اجتاز البوابة قبل إغلاق النافذة فيُنتظر؛ ما بدأ بعدها يُرفض في البوابة
+# ولا يمس القاعدة فلا يُنتظر، وإلا لم يهبط العدّ تحت حمل مستمر وانتهت مهلة الاستعادة (N-030)
+_switch_epoch = 0
+_writes_by_thread: dict[int, list[int]] = {}
+_reads_by_thread: dict[int, list[int]] = {}
+
+
+def _begin(table: dict[int, list[int]]) -> None:
+    with _lock:
+        table.setdefault(threading.get_ident(), []).append(_switch_epoch)
+
+
+def _end(table: dict[int, list[int]]) -> None:
+    with _lock:
+        tid = threading.get_ident()
+        stack = table.get(tid)
+        if stack:
+            stack.pop()
+            if not stack:
+                table.pop(tid, None)
 
 
 def begin_write() -> None:
-    with _lock:
-        tid = threading.get_ident()
-        _writes_by_thread[tid] = _writes_by_thread.get(tid, 0) + 1
+    _begin(_writes_by_thread)
 
 
 def end_write() -> None:
-    with _lock:
-        tid = threading.get_ident()
-        left = _writes_by_thread.get(tid, 0) - 1
-        if left > 0:
-            _writes_by_thread[tid] = left
-        else:
-            _writes_by_thread.pop(tid, None)
+    _end(_writes_by_thread)
 
 
 def writes_in_flight() -> int:
     with _lock:
-        return sum(_writes_by_thread.values())
+        return sum(len(s) for s in _writes_by_thread.values())
 
 
 def writes_in_flight_elsewhere() -> int:
     """طلبات الكتابة في خيوط أخرى: طلب الاستعادة نفسه كتابة جارية فلا ينتظر نفسه."""
     with _lock:
         me = threading.get_ident()
-        return sum(n for tid, n in _writes_by_thread.items() if tid != me)
-
-
-# طلبات القراءة الجارية: قد تفتح اتصالاً بالقاعدة أثناء نافذة التبديل فتمسك فهرس سجلها أو تحذفه
-# حين تُغلق (5-X1)؛ الاستعادة تغلق النافذة أولاً ثم تنتظر انتهاء ما اجتاز البوابة قبلها
-_reads_by_thread: dict[int, int] = {}
+        return sum(len(s) for tid, s in _writes_by_thread.items() if tid != me)
 
 
 def begin_read() -> None:
-    with _lock:
-        tid = threading.get_ident()
-        _reads_by_thread[tid] = _reads_by_thread.get(tid, 0) + 1
+    _begin(_reads_by_thread)
 
 
 def end_read() -> None:
-    with _lock:
-        tid = threading.get_ident()
-        left = _reads_by_thread.get(tid, 0) - 1
-        if left > 0:
-            _reads_by_thread[tid] = left
-        else:
-            _reads_by_thread.pop(tid, None)
+    _end(_reads_by_thread)
 
 
 def reads_in_flight_elsewhere() -> int:
     with _lock:
         me = threading.get_ident()
-        return sum(n for tid, n in _reads_by_thread.items() if tid != me)
+        return sum(len(s) for tid, s in _reads_by_thread.items() if tid != me)
+
+
+def stale_requests_elsewhere() -> int:
+    """طلبات خيوط أخرى بدأت قبل الحقبة الحالية للتبديل (كتابةً أو قراءةً): هي وحدها ما تنتظره
+    الاستعادة بعد إغلاق النافذة."""
+    with _lock:
+        me = threading.get_ident()
+        return sum(
+            sum(1 for epoch in stack if epoch < _switch_epoch)
+            for table in (_writes_by_thread, _reads_by_thread)
+            for tid, stack in table.items()
+            if tid != me
+        )
 
 
 # ---------- تبديل القاعدة (الاستعادة): لا اتصال بالقاعدة من أي طلب أثناء النافذة ----------
@@ -107,10 +119,13 @@ _switching = False
 
 
 def begin_switch() -> None:
-    """بين تنحية القاعدة الحية ووضع الجديدة: أي اتصال ORM ينشئ قاعدة فارغة في مكانها (5-T1)."""
-    global _switching
+    """بين تنحية القاعدة الحية ووضع الجديدة: أي اتصال ORM ينشئ قاعدة فارغة في مكانها (5-T1).
+    يفتح حقبة جديدة: ما يبدأ من طلبات بعدها يُرفض في البوابة ولا يمس القاعدة، فلا تنتظره الاستعادة
+    (N-030)؛ ما بدأ قبلها هو ما يُنتظر."""
+    global _switching, _switch_epoch
     with _lock:
         _switching = True
+        _switch_epoch += 1
 
 
 def end_switch() -> None:

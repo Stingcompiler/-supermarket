@@ -15,7 +15,9 @@ import logging
 import os
 import re
 import shutil
+import sqlite3
 import tarfile
+import time
 import uuid
 import zipfile
 import zlib
@@ -256,6 +258,7 @@ def restore_to(
     return ex.manifest
 
 
+INFLIGHT_WAIT_S = 10.0  # انتظار طلبات الكتابة الجارية قبل لقطة الأمان (5-W5)
 IN_PROGRESS = ".restore-in-progress.json"
 STAGE_ASIDE, STAGE_PLACING, STAGE_DONE = "aside", "placing", "done"
 ASIDE_NAME = re.compile(r"^\.restore-previous-\d{8}-\d{6}$")
@@ -263,6 +266,25 @@ ASIDE_NAME = re.compile(r"^\.restore-previous-\d{8}-\d{6}$")
 # في التشغيل التالي ما دامت العلامة (5-T3)
 RECOVER_ORDER = ("settings.json", "media", "store.db-shm", "store.db-wal", "store.db")
 log = logging.getLogger(__name__)
+
+
+def _last_sequence(db: Path) -> int | None:
+    """آخر تسلسل كما تراه القاعدة، أو None إن تعذّرت القراءة: لا يرفع ولا يعيد صفراً مضلّلاً (5-W4)."""
+    try:
+        return read_last_sequence(db)
+    except (sqlite3.Error, OSError):
+        return None
+
+
+def _wait_for_inflight_writes() -> bool:
+    """بعد إيقاف قبول الكتابة قد يكون طلب كتابة قد اجتاز البوابة ولم ينتهِ؛ لقطة الأمان بعده وإلا
+    ضاع التزامه من الجديدة ومن النسخة (5-W5). يعيد False إن لم تنتهِ الطلبات في المهلة."""
+    deadline = time.monotonic() + INFLIGHT_WAIT_S
+    while runtime.writes_in_flight_elsewhere() > 0:
+        if time.monotonic() >= deadline:
+            return False
+        time.sleep(0.02)
+    return True
 
 
 def _no_copy(src, dst, *args, **kwargs):
@@ -585,11 +607,16 @@ def restore_live(archive: Path, key: bytes, performed_by=None):
     wal_shm = (Path(str(live_db) + "-wal"), Path(str(live_db) + "-shm"))
 
     runtime.stop_accepting_writes()
+    if not _wait_for_inflight_writes():
+        runtime.resume_writes()
+        shutil.rmtree(staging, ignore_errors=True)
+        raise BackupError("طلبات كتابة جارية لم تنتهِ في الوقت المتاح؛ لم تُمس القاعدة. أعد المحاولة")
     connections.close_all()
     # آخر تسلسل كما تراه القاعدة بالتزاماتها كلها: بعد رجوع كامل يجب أن يُقرأ هو نفسه، وإلا فاتصال
     # من خيط آخر فتح القاعدة أثناء النافذة ويمسك فهرس سجل قديماً فتخفى الالتزامات الأخيرة على كل
     # اتصال في هذه العملية حتى إعادة التشغيل (5-V2، D-145)
-    seq_before = read_last_sequence(live_db) if live_db.exists() else None
+    seq_before = _last_sequence(live_db) if live_db.exists() else None
+    marker_written = False  # لا نقل للقاعدة بلا علامة تحكي للتشغيل التالي (5-W2)
     try:
         if live_db.exists():
             snapshot_database(live_db, safety)  # تفحص سلامة نسخة الأمان قبل المتابعة
@@ -635,6 +662,7 @@ def restore_live(archive: Path, key: bytes, performed_by=None):
         aside.mkdir(parents=True, exist_ok=True)
         # علامة «استعادة جارية» بمرحلتها: لو قُتلت العملية أعاد التشغيل التالي الحالة السابقة
         _write_marker(data_dir, aside.name, stamp, STAGE_ASIDE, had)
+        marker_written = True
         # القاعدة السابقة تُنحّى مع ملفي WAL وSHM لا يُحذفان: قد يحويان التزامات لم تُنقل بعد
         # (اتصال في خيط آخر)، ويعودون معاً عند الرجوع. الجديدة لا تجد سجلاً قديماً يُطبَّق عليها.
         # السجل وفهرسه قبل القاعدة (D-145): اتصال دخيل يفتح المسار بعد تنحية القاعدة وقبل سجلها
@@ -726,7 +754,14 @@ def restore_live(archive: Path, key: bytes, performed_by=None):
                 st = places[n].stat()
                 if (st.st_size, st.st_mtime_ns) != signatures[n]:
                     problems.append(f"{n} تغيّر أثناء الاستعادة")
-        if not problems and seq_before is not None and read_last_sequence(live_db) != seq_before:
+        # يُفحص ولو كانت مشكلات أخرى (5-W1: الدخيل الماسك قد يسبب هو مشكلة ثانية)، لكن فقط وقاعدتنا
+        # في مكانها وعلامةٌ مكتوبة تحكي للتشغيل التالي أين البيانات (5-W2)؛ قراءة فاشلة = غير مطابق
+        if (
+            db_home
+            and marker_written
+            and seq_before is not None
+            and _last_sequence(live_db) != seq_before
+        ):
             problems.append(
                 "القاعدة لا تُظهر آخر التزاماتها (اتصال آخر فتحها أثناء الاستعادة ويمسكها)"
             )

@@ -76,11 +76,18 @@ class WriteGateMiddleware:
                 },
                 status=503,
             )
-        if request.method not in SAFE_METHODS and not runtime.accepting_writes():
-            return JsonResponse(
-                {"error": "shutting_down", "detail": "التطبيق قيد الإغلاق؛ لم يُنفَّذ الطلب."},
-                status=503,
-            )
+        if request.method not in SAFE_METHODS:
+            if not runtime.accepting_writes():
+                return JsonResponse(
+                    {"error": "shutting_down", "detail": "التطبيق قيد الإغلاق؛ لم يُنفَّذ الطلب."},
+                    status=503,
+                )
+            # طلب كتابة جارٍ: الاستعادة لا تأخذ لقطة الأمان قبل انتهائه (5-W5)
+            runtime.begin_write()
+            try:
+                return self.get_response(request)
+            finally:
+                runtime.end_write()
         return self.get_response(request)
 
 

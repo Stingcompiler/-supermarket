@@ -406,6 +406,7 @@
   "صيغة ملف الترخيص غير معروفة": "Unknown license file format",
   "طبقة التباين من 0 إلى 80": "The contrast overlay must be from 0 to 80",
   "طلب المرتجع كائن": "The return request must be an object",
+  "طلبات كتابة جارية لم تنتهِ في الوقت المتاح؛ لم تُمس القاعدة. أعد المحاولة": "Write requests still in progress did not finish in time; the database was not touched. Try again",
   "عبارة الاسترداد خاطئة أو الملف تالف": "Wrong recovery phrase or the file is corrupted",
   "عبارة الاسترداد لا تطابق هذا المتجر": "The recovery phrase does not match this store",
   "عجز": "Shortage",

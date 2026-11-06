@@ -27,9 +27,12 @@ def tick() -> dict | None:
     """دورة واحدة آمنة: لا ترفع استثناءً أبداً."""
     from django.db import close_old_connections
 
+    from backend.core import runtime
+
     from . import engine
 
     close_old_connections()
+    runtime.begin_write()  # دورة جارية = كتابة جارية: الاستعادة تنتظرها قبل لقطة الأمان (5-W5)
     try:
         if not should_run():
             return None
@@ -38,6 +41,7 @@ def tick() -> dict | None:
         log.exception("alert cycle failed")
         return None
     finally:
+        runtime.end_write()
         close_old_connections()
 
 

@@ -42,6 +42,38 @@ def accepting_writes() -> bool:
     return _accepting_writes
 
 
+# ---------- طلبات الكتابة الجارية: الاستعادة تنتظرها قبل لقطة الأمان (5-W5) ----------
+_writes_by_thread: dict[int, int] = {}
+
+
+def begin_write() -> None:
+    with _lock:
+        tid = threading.get_ident()
+        _writes_by_thread[tid] = _writes_by_thread.get(tid, 0) + 1
+
+
+def end_write() -> None:
+    with _lock:
+        tid = threading.get_ident()
+        left = _writes_by_thread.get(tid, 0) - 1
+        if left > 0:
+            _writes_by_thread[tid] = left
+        else:
+            _writes_by_thread.pop(tid, None)
+
+
+def writes_in_flight() -> int:
+    with _lock:
+        return sum(_writes_by_thread.values())
+
+
+def writes_in_flight_elsewhere() -> int:
+    """طلبات الكتابة في خيوط أخرى: طلب الاستعادة نفسه كتابة جارية فلا ينتظر نفسه."""
+    with _lock:
+        me = threading.get_ident()
+        return sum(n for tid, n in _writes_by_thread.items() if tid != me)
+
+
 # ---------- تبديل القاعدة (الاستعادة): لا اتصال بالقاعدة من أي طلب أثناء النافذة ----------
 
 _switching = False

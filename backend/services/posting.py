@@ -1210,8 +1210,8 @@ def plan_purchase_return(lines) -> dict:
       معه بوحدة الشراء يُهمل ويُشتق للعرض (3-V3).
     - `qty_milli` بوحدة الشراء يُحوَّل بالمعامل مقرَّباً لأسفل؛ ومن يرد كل ما بقي بوحدة الشراء
       (وحدها، بلا كمية أساسية معها على البند نفسه) يرد كل ما بقي بالأساسية، فلا تبقى بقية غرام
-      لموزون معامله ليس من مضاعفات 1000 (3-U3). التعديل في حدود خطأ تقريب العرض (وحدة شراء)؛
-      الزائد عن المتبقي يُرفض ولا يُقصّ (3-V2).
+      لموزون معامله ليس من مضاعفات 1000 (3-U3) مهما كبر فرق تقريب العرض (3-W2)؛ ومع كمية أساسية
+      على البند نفسه لا تعديل، فالزائد عن المتبقي يُرفض ولا يُقصّ (3-V2).
     - البند المكرر في المرتجع يُجمع قبل مقارنته بالمتبقي (3-N2)؛ المتبقي والعبوة الكاملة بالأساسية.
     - الكميات المعروضة بوحدة الشراء لا تتجاوز المشترى، وتبلغه حين يُستنفد البند (3-V3).
     """
@@ -1245,11 +1245,9 @@ def plan_purchase_return(lines) -> dict:
                     f"{name}: كمية المرتجع تتجاوز المتبقي القابل للرد", available=left
                 )
             if already_pu + pu_total == pl.qty_milli and not direct:  # كل ما بقي بوحدة الشراء
-                # الفرق عن المتبقي بالأساسية هو خطأ تقريب العرض (أقل من وحدة شراء)؛ أكبر منه
-                # ليس «كل ما بقي» بل زيادة تُرفض أدناه لا تُقصّ (3-V2)
-                adjust = left - sum(b for _, b, _q in bases)
-                if abs(adjust) <= factor:
-                    last_pu[1] += adjust
+                # «كل ما بقي» يعني كل ما بقي بالأساسية مهما كبر فرق تقريب العرض (3-W2)؛ مع كمية
+                # أساسية على البند نفسه لا تعديل، فالزائد يُرفض أدناه لا يُقصّ (3-V2)
+                last_pu[1] += left - sum(b for _, b, _q in bases)
         total_base = sum(b for _, b, _q in bases)
         if total_base <= 0 or total_base > left or any(b <= 0 for _, b, _q in bases):
             raise InvalidDocument(
@@ -1264,8 +1262,16 @@ def plan_purchase_return(lines) -> dict:
             if entry[2] is None:
                 entry[2] = entry[1] * MILLI // factor  # مقرَّب لأسفل كما في D-142
         shown = sum(q for _, _b, q in bases)
-        if already_base + total_base == full or shown > remaining_pu:
-            bases[-1][2] = max(bases[-1][2] + remaining_pu - shown, 0)
+        if shown > remaining_pu:  # يُقصّ من الأخير فما قبله حتى لا يتجاوز المشترى (3-W3)
+            excess = shown - remaining_pu
+            for entry in reversed(bases):
+                cut = min(entry[2], excess)
+                entry[2] -= cut
+                excess -= cut
+                if not excess:
+                    break
+        elif already_base + total_base == full:  # الاستنفاد يبلغ المشترى بالضبط
+            bases[-1][2] += remaining_pu - shown
         amount = purchase_return_amount(pl, already_base, total_base, credited)
         plan[pl_id] = (pl, already_base, bases, total_base, amount)
     return plan

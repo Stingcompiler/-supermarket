@@ -287,7 +287,9 @@ class PurchaseReturnsView(APIView):
         purchase = Purchase.objects.get(pk=request.data.get("purchase_id"))
         if purchase.status != DocumentStatus.POSTED:
             return _invalid("المرتجع من فاتورة شراء معتمدة فقط")
-        reason = str(request.data.get("reason", "")).strip()
+        reason = request.data.get("reason")
+        # نص غير فارغ فقط: `null` كان يصير النص «None» فيجتاز الإلزام (3-W4)
+        reason = reason.strip() if isinstance(reason, str) else ""
         if not reason:
             return _invalid("سبب المرتجع إلزامي")
         lines = request.data.get("lines") or []

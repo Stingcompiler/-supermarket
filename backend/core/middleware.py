@@ -55,18 +55,21 @@ class WriteGateMiddleware:
         self.get_response = get_response
 
     def __call__(self, request):
-        if runtime.restart_required() and request.path.startswith("/api/"):
+        if runtime.restart_required():
             # رجوع ناقص بعد استعادة فاشلة (5-U1): جزء من الحالة السابقة في المجلد الجانبي والعلامة
-            # باقية؛ التشغيل التالي يستكمل الرجوع، ولا شيء قبله. الصفحة وملفاتها تُخدم (لا اتصال
-            # بالقاعدة) لتعرض الواجهة رسالة «أعد التشغيل» بعد إعادة تحميلها (N-025)
-            return JsonResponse(
-                {
-                    "error": "restart_required",
-                    "detail": "تعذّر جزء من إعادة الحالة السابقة بعد استعادة فاشلة؛ "
-                    "أغلق التطبيق وأعد تشغيله ليُستكمل آلياً.",
-                },
-                status=503,
-            )
+            # باقية؛ التشغيل التالي يستكمل الرجوع، ولا شيء قبله. يُفحص قبل `switching()` لأن التوقف
+            # الحقيقي يبقي النافذة مغلقة (5-W3): الصفحة وملفاتها ومسارات الواجهة تُخدم (لا تمس
+            # القاعدة) لتعرض الواجهة رسالة «أعد التشغيل» بعد إعادة تحميلها، و`/api/` يُرفض
+            if request.path.startswith("/api/"):
+                return JsonResponse(
+                    {
+                        "error": "restart_required",
+                        "detail": "تعذّر جزء من إعادة الحالة السابقة بعد استعادة فاشلة؛ "
+                        "أغلق التطبيق وأعد تشغيله ليُستكمل آلياً.",
+                    },
+                    status=503,
+                )
+            return self.get_response(request)
         if runtime.switching() and not request.path.startswith("/health"):
             # تبديل القاعدة جارٍ: أي طلب يفتح اتصالاً ينشئ قاعدة فارغة في مكان المنحّاة (5-T1)
             return JsonResponse(

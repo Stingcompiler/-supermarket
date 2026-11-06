@@ -55,6 +55,21 @@ class WriteGateMiddleware:
         self.get_response = get_response
 
     def __call__(self, request):
+        # يُعدّ الطلب قبل أي فحص (5-X2): الاستعادة تغلق النافذة ثم تنتظر ما اجتاز البوابة قبلها،
+        # فلا يفلت طلب فحصنا علمه ثم تأخر. القراءة تُعدّ أيضاً (5-X1): اتصالها أثناء النافذة يمسك
+        # فهرس سجل القاعدة أو يحذفه حين يُغلق. /health لا يُعدّ: يستطلعه المشغّل ولا يمس القاعدة أثناء
+        # التبديل.
+        write = request.method not in SAFE_METHODS
+        counted = not request.path.startswith("/health")
+        if counted:
+            (runtime.begin_write if write else runtime.begin_read)()
+        try:
+            return self._handle(request, write)
+        finally:
+            if counted:
+                (runtime.end_write if write else runtime.end_read)()
+
+    def _handle(self, request, write: bool):
         if runtime.restart_required():
             # رجوع ناقص بعد استعادة فاشلة (5-U1): جزء من الحالة السابقة في المجلد الجانبي والعلامة
             # باقية؛ التشغيل التالي يستكمل الرجوع، ولا شيء قبله. يُفحص قبل `switching()` لأن التوقف
@@ -79,18 +94,11 @@ class WriteGateMiddleware:
                 },
                 status=503,
             )
-        if request.method not in SAFE_METHODS:
-            if not runtime.accepting_writes():
-                return JsonResponse(
-                    {"error": "shutting_down", "detail": "التطبيق قيد الإغلاق؛ لم يُنفَّذ الطلب."},
-                    status=503,
-                )
-            # طلب كتابة جارٍ: الاستعادة لا تأخذ لقطة الأمان قبل انتهائه (5-W5)
-            runtime.begin_write()
-            try:
-                return self.get_response(request)
-            finally:
-                runtime.end_write()
+        if write and not runtime.accepting_writes():
+            return JsonResponse(
+                {"error": "shutting_down", "detail": "التطبيق قيد الإغلاق؛ لم يُنفَّذ الطلب."},
+                status=503,
+            )
         return self.get_response(request)
 
 

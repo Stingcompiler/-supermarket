@@ -74,6 +74,33 @@ def writes_in_flight_elsewhere() -> int:
         return sum(n for tid, n in _writes_by_thread.items() if tid != me)
 
 
+# طلبات القراءة الجارية: قد تفتح اتصالاً بالقاعدة أثناء نافذة التبديل فتمسك فهرس سجلها أو تحذفه
+# حين تُغلق (5-X1)؛ الاستعادة تغلق النافذة أولاً ثم تنتظر انتهاء ما اجتاز البوابة قبلها
+_reads_by_thread: dict[int, int] = {}
+
+
+def begin_read() -> None:
+    with _lock:
+        tid = threading.get_ident()
+        _reads_by_thread[tid] = _reads_by_thread.get(tid, 0) + 1
+
+
+def end_read() -> None:
+    with _lock:
+        tid = threading.get_ident()
+        left = _reads_by_thread.get(tid, 0) - 1
+        if left > 0:
+            _reads_by_thread[tid] = left
+        else:
+            _reads_by_thread.pop(tid, None)
+
+
+def reads_in_flight_elsewhere() -> int:
+    with _lock:
+        me = threading.get_ident()
+        return sum(n for tid, n in _reads_by_thread.items() if tid != me)
+
+
 # ---------- تبديل القاعدة (الاستعادة): لا اتصال بالقاعدة من أي طلب أثناء النافذة ----------
 
 _switching = False

@@ -379,8 +379,11 @@ def _write_marker(
 
 
 def _sync_marker_copy(data_dir: Path, aside: Path) -> None:
-    """بعد رجوع في العملية نفسها: النسخة تطابق الأصلية، وإن لم تُقرأ الأصلية تُحذف النسخة (فلا تحكي
-    «تم» عن استعادة رُجع عنها وتجعل التشغيل التالي يحذف الجانبي وفيه القاعدة القديمة، 5-AA1)."""
+    """قبل أول نقل في رجوع أو استرداد: النسخة تطابق الأصلية، وإن لم تُقرأ الأصلية تُحذف النسخة (فلا
+    تحكي «تم» عن استعادة رُجع عنها وتجعل التشغيل التالي يحذف الجانبي وفيه القاعدة القديمة، 5-AA1).
+    وإن تعذّرت كتابتها بالسبب الذي أفشل كتابة «تم» الأصلية (قرص ممتلئ أو قفل) حُذفت — الحذف لا يحتاج
+    مساحة — فعلامة أصلية سليمة تكفي التشغيل التالي، وتلفها بلا نسخة توقفٌ واضح لا تخمين (5-AC1).
+    وإن تعذّر الحذف أيضاً رُفع الخطأ ليتوقف المستدعي قبل أن ينقل شيئاً."""
     if not aside.is_dir():
         return
     copy = aside / MARKER_COPY
@@ -393,7 +396,11 @@ def _sync_marker_copy(data_dir: Path, aside: Path) -> None:
         return
     if copy.is_file() and copy.read_text(encoding="utf-8") == text:
         return
-    _atomic_write_text(data_dir, copy, text)
+    try:
+        _atomic_write_text(data_dir, copy, text)
+    except OSError as exc:
+        log.warning("marker copy could not be rewritten (%s); removing it instead", exc)
+        copy.unlink(missing_ok=True)
 
 
 def _read_copy(aside: Path, data_dir: Path):
@@ -712,11 +719,16 @@ def recover_interrupted() -> str:
     )
     if aside is not None and _read_marker(marker)[0] is not None:
         # النسخة تُطابَق بالأصلية قبل أول نقل (5-AB2): لو قُطع الاسترداد ثم تلفت الأصلية لم تحكِ النسخة
-        # «تم» عن استعادة رُجع عنها فيُحذف الجانبي وفيه سجل القاعدة القديمة
+        # «تم» عن استعادة رُجع عنها فيُحذف الجانبي وفيه سجل القاعدة القديمة. إن لم تُضبط ولا تُحذف
+        # (5-AC1) لا يُنقل شيء: الأصلية سليمة والحالة كما هي
         try:
             _sync_marker_copy(data_dir, aside)
         except OSError as exc:
-            log.warning("marker copy could not be matched before recovery: %s", exc)
+            raise BackupError(
+                "تعذّر ضبط نسخة علامة الاستعادة قبل إعادة الحالة السابقة؛ لم يُنقل شيء ولم يُمس. "
+                f"حرّر الملف {aside / MARKER_COPY} (برنامج يمسكه) ثم أعد التشغيل، أو راجع الدعم: "
+                f"{exc}"
+            ) from exc
     _remove_foreign_db_files(live_db, foreign)
     overwrite = stage == STAGE_PLACING
     skipped = []
@@ -961,11 +973,17 @@ def _restore_live(archive: Path, key: bytes, performed_by=None):
                 problems.append(str(err))
                 return False
 
-        if marker_written:
+        if marker_written and not step(lambda: _sync_marker_copy(data_dir, aside)):
             # النسخة قد تحكي «تم» (كُتبت قبل أصلية فشل استبدالها): تُطابَق بالأصلية **قبل أول نقل**
             # (5-AA1، 5-AB2)؛ قطع أثناء الرجوع ثم تلف الأصلية كان يجد نسخة «تم» فيحذف التشغيل التالي
-            # الجانبي وفيه سجل القاعدة القديمة ويسجّل استعادة لم تحدث
-            step(lambda: _sync_marker_copy(data_dir, aside))
+            # الجانبي وفيه سجل القاعدة القديمة ويسجّل استعادة لم تحدث. وإن لم تُضبط ولا تُحذف (5-AC1)
+            # لا يُنقل شيء: الأصلية «وضع» سليمة فيعيد التشغيل التالي كل شيء منها
+            runtime.require_restart()
+            raise BackupError(
+                f"فشلت الاستعادة: {exc}؛ وتعذّر ضبط نسخة علامة الاستعادة فلم تُعَد الحالة السابقة "
+                "بعد. أغلق التطبيق وأعد تشغيله لتُستكمل إعادة الحالة السابقة آلياً؛ "
+                f"ما لم يُعَد بعدُ في: {aside}؛ ونسخة الأمان المأخوذة قبل الاستعادة: {safety}"
+            ) from exc
         # ما نُحّي (أو لم يكن موجوداً) فما في مكانه الآن ليس القديم — الجديدة أو قاعدة فارغة
         # أنشأها اتصال عرضي (5-T1) — فيُزال قبل إعادته. سجل لم تُدرَك تنحيته هو سجل القديمة.
         foreign = {

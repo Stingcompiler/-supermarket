@@ -159,7 +159,9 @@ def test_rollback_keeps_commits_still_in_wal_of_previous_db(live_store, monkeypa
 
 def test_retention_protects_newest_intact_copy_outside_the_plan(base, live_db, tmp_path):
     dest = tmp_path / "usb"
-    now = timezone.now()
+    # ساعة ثابتة (إذن المالك كتابةً 2026-12-02): قبل الثالثة فجراً كانت «اليوم-أ» (قبل 3 ساعات) تقع في
+    # أمس فتحفظها الخطة نفسها لا الحماية؛ الشيفرة سليمة والتوقّعات كما هي
+    now = timezone.make_aware(dt.datetime(2026, 11, 4, 12, 0))  # أربعاء ظهراً
 
     def mk(delta):
         when = now - delta

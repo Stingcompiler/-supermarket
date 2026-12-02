@@ -346,7 +346,9 @@ def test_verify_archive_rejects_damaged_manifest(base, live_db, tmp_path):
 
 def test_retention_with_twenty_copies_never_deletes_last_intact(base, live_db, tmp_path):
     dest = tmp_path / "usb"
-    now = timezone.now()
+    # ساعة ثابتة (إذن المالك كتابةً 2026-12-02): بالساعة الحقيقية كان يفشل كل جمعة لأن أقدم نسخة تقع
+    # في السلة الأسبوعية الرابعة فتصير من الخطة؛ الشيفرة سليمة والتوقّعات كما هي
+    now = timezone.make_aware(dt.datetime(2026, 11, 4, 12, 0))  # أربعاء ظهراً
     arts = []
     for i in range(20):
         when = now - dt.timedelta(days=i)

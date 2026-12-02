@@ -1,6 +1,6 @@
 [project]
 name = "raf-store"
-version = "0.1.1"  # يجب أن يطابق ملف VERSION (اختبار يتحقق)
+version = "0.1.2"  # يجب أن يطابق ملف VERSION (اختبار يتحقق)
 description = "رفّ لإدارة المتاجر"
 requires-python = ">=3.12,<3.13"
 dependencies = [

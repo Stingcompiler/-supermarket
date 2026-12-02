@@ -605,7 +605,11 @@ function PurchaseReturns(props: {
       if (!value) continue;
       const milli = parseQtyMilli(value);
       if (milli === null || milli === 0) return setError(t("common.invalidAmount"));
-      lines.push({ purchase_line_id: info?.id, qty_milli: milli });
+      lines.push(
+        info && byPack(props.lines[i], info)
+          ? { purchase_line_id: info.id, base_qty_milli: milli }
+          : { purchase_line_id: info?.id, qty_milli: milli },
+      );
     }
     if (!lines.length || !reason.trim()) return setError(t("common.required"));
     setBusy(true);
@@ -703,6 +707,13 @@ function PurchaseReturns(props: {
           {props.lines.map((l, i) => {
             const info = lineInfo[i];
             const left = info ? remainingBase(info) : 0;
+            const packs = !!info && byPack(l, info);
+            // للعرض: الباقي بالعبوات لبند الكرتونة، وبوحدة الشراء (مقرَّباً لأسفل) لغيره
+            const shownLeft = info
+              ? packs
+                ? left
+                : Math.floor((left * 1000) / info.unit_factor_milli)
+              : 0;
             return (
               <div key={l.key} className="row">
                 <span className="grow">
@@ -711,6 +722,8 @@ function PurchaseReturns(props: {
                 <input
                   className="cell-input ltr"
                   aria-label={`${t("pur.returnQty")} ${l.product.name_ar}`}
+                  title={packs ? `${t("ret.inUnit")} ${l.product.unit.name_ar}` : undefined}
+                  placeholder={info ? qty(shownLeft) : undefined}
                   value={qtys[i] ?? ""}
                   onChange={(e) => {
                     setQtys({ ...qtys, [i]: e.target.value });
@@ -723,15 +736,13 @@ function PurchaseReturns(props: {
                   aria-label={`${t("pur.returnRest")} ${l.product.name_ar}`}
                   disabled={left <= 0}
                   onClick={() => {
-                    setQtys({
-                      ...qtys,
-                      [i]: qty(Math.floor((left * 1000) / info.unit_factor_milli)),
-                    });
+                    setQtys({ ...qtys, [i]: qty(shownLeft) });
                     setRest({ ...rest, [i]: true });
                   }}
                 >
                   {t("pur.returnRest")}
                 </Button>
+                {packs && <span className="hint">{l.product.unit.name_ar}</span>}
               </div>
             );
           })}
@@ -745,6 +756,12 @@ function PurchaseReturns(props: {
       )}
     </section>
   );
+}
+
+/** بند كرتونة من صنف غير موزون (معامل غير 1000): يُدخل المرتجع بالعبوات (الوحدة الأساسية) ليمكن رد
+ * بعضها، كما في مرتجع البيع (3-U2). الموزون يبقى بوحدة الشراء، و«كل الباقي» يرد غراماته الباقية. */
+function byPack(line: EditLine, info: ReturnLineInfo): boolean {
+  return !line.product.is_weighed && info.unit_factor_milli !== 1000;
 }
 
 /** ما بقي من بند الشراء بالوحدة الأساسية: كله لا بوحدة الشراء المقرَّبة لأسفل. */

@@ -549,6 +549,7 @@
   "pur.returnDraftLeft": "The return draft was created but not posted; fix it and post again, or delete it.",
   "pur.returnPostAgain": "Post draft",
   "pur.returnDelete": "Delete return draft",
+  "pur.returnRest": "All that is left",
   "sup.statement": "Supplier statement",
   "sup.pay": "Supplier payment",
   "sup.payAmount": "Amount paid",

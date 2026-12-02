@@ -542,6 +542,13 @@ function snapshot(
   return JSON.stringify([head.supplier_id, head.supplier_ref, head.invoice_date, head.note, lines]);
 }
 
+interface ReturnLineInfo {
+  id: string;
+  unit_factor_milli: number;
+  base_qty_milli: number;
+  returned_base_milli: number;
+}
+
 interface ReturnRow {
   id: string;
   number: string | null;
@@ -558,8 +565,11 @@ function PurchaseReturns(props: {
   onOpen: (v: boolean) => void;
 }) {
   const [returns, setReturns] = useState<ReturnRow[]>([]);
-  const [lineIds, setLineIds] = useState<string[]>([]);
+  const [lineInfo, setLineInfo] = useState<ReturnLineInfo[]>([]);
   const [qtys, setQtys] = useState<Record<string, string>>({});
+  // «كل الباقي»: يُرسل الباقي بالوحدة الأساسية كما هو، فتُرد غرامات التقريب الباقية من موزون معامله
+  // ليس من مضاعفات 1000 (3-U2، قرار المالك 3-AB1: الغرامات بضاعة تبقى على المورد حتى تُرد)
+  const [rest, setRest] = useState<Record<number, boolean>>({});
   const [reason, setReason] = useState("");
   const [pending, setPending] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -569,9 +579,9 @@ function PurchaseReturns(props: {
     get<ReturnRow[]>(`/api/purchases/${props.purchaseId}/returns/`)
       .then(setReturns)
       .catch(() => setReturns([]));
-    get<{ lines: { id: string }[] }>(`/api/purchases/${props.purchaseId}/`)
-      .then((p) => setLineIds(p.lines.map((l) => l.id)))
-      .catch(() => setLineIds([]));
+    get<{ lines: ReturnLineInfo[] }>(`/api/purchases/${props.purchaseId}/`)
+      .then((p) => setLineInfo(p.lines))
+      .catch(() => setLineInfo([]));
   }, [props.purchaseId]);
   useEffect(load, [load]);
 
@@ -586,11 +596,16 @@ function PurchaseReturns(props: {
     setError(null);
     const lines = [];
     for (let i = 0; i < props.lines.length; i++) {
+      const info = lineInfo[i];
+      if (rest[i] && info) {
+        lines.push({ purchase_line_id: info.id, base_qty_milli: remainingBase(info) });
+        continue;
+      }
       const value = (qtys[i] ?? "").trim();
       if (!value) continue;
       const milli = parseQtyMilli(value);
       if (milli === null || milli === 0) return setError(t("common.invalidAmount"));
-      lines.push({ purchase_line_id: lineIds[i], qty_milli: milli });
+      lines.push({ purchase_line_id: info?.id, qty_milli: milli });
     }
     if (!lines.length || !reason.trim()) return setError(t("common.required"));
     setBusy(true);
@@ -605,6 +620,7 @@ function PurchaseReturns(props: {
       ).id;
       await postReturn(created);
       setQtys({});
+      setRest({});
       setReason("");
     } catch (err) {
       if (created) setPending(created);
@@ -684,19 +700,41 @@ function PurchaseReturns(props: {
           }
         >
           {pending && <Alert tone="warning" title={t("pur.returnDraftLeft")} />}
-          {props.lines.map((l, i) => (
-            <div key={l.key} className="row">
-              <span className="grow">
-                {l.product.name_ar} — <span className="ltr">{l.qty}</span>
-              </span>
-              <input
-                className="cell-input ltr"
-                aria-label={`${t("pur.returnQty")} ${l.product.name_ar}`}
-                value={qtys[i] ?? ""}
-                onChange={(e) => setQtys({ ...qtys, [i]: e.target.value })}
-              />
-            </div>
-          ))}
+          {props.lines.map((l, i) => {
+            const info = lineInfo[i];
+            const left = info ? remainingBase(info) : 0;
+            return (
+              <div key={l.key} className="row">
+                <span className="grow">
+                  {l.product.name_ar} — <span className="ltr">{l.qty}</span>
+                </span>
+                <input
+                  className="cell-input ltr"
+                  aria-label={`${t("pur.returnQty")} ${l.product.name_ar}`}
+                  value={qtys[i] ?? ""}
+                  onChange={(e) => {
+                    setQtys({ ...qtys, [i]: e.target.value });
+                    setRest({ ...rest, [i]: false });
+                  }}
+                />
+                <Button
+                  size="sm"
+                  aria-pressed={!!rest[i]}
+                  aria-label={`${t("pur.returnRest")} ${l.product.name_ar}`}
+                  disabled={left <= 0}
+                  onClick={() => {
+                    setQtys({
+                      ...qtys,
+                      [i]: qty(Math.floor((left * 1000) / info.unit_factor_milli)),
+                    });
+                    setRest({ ...rest, [i]: true });
+                  }}
+                >
+                  {t("pur.returnRest")}
+                </Button>
+              </div>
+            );
+          })}
           <Field
             label={t("pur.returnReason")}
             value={reason}
@@ -707,4 +745,9 @@ function PurchaseReturns(props: {
       )}
     </section>
   );
+}
+
+/** ما بقي من بند الشراء بالوحدة الأساسية: كله لا بوحدة الشراء المقرَّبة لأسفل. */
+function remainingBase(info: ReturnLineInfo): number {
+  return Math.max(info.base_qty_milli - info.returned_base_milli, 0);
 }

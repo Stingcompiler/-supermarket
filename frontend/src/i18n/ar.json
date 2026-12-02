@@ -549,6 +549,7 @@
   "pur.returnDraftLeft": "أُنشئت مسودة المرتجع ولم تُعتمد؛ صحّح وأعد الاعتماد أو احذفها.",
   "pur.returnPostAgain": "اعتماد المسودة",
   "pur.returnDelete": "حذف مسودة المرتجع",
+  "pur.returnRest": "كل الباقي",
   "sup.statement": "كشف حساب المورد",
   "sup.pay": "دفعة للمورد",
   "sup.payAmount": "المبلغ المدفوع",

@@ -1,4 +1,12 @@
-import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useState,
+  type ReactNode,
+} from "react";
 import { get, HttpError, post } from "./http";
 import { setLang, type Lang } from "./i18n";
 import { applyTheme, type ThemePref } from "./theme";
@@ -50,7 +58,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const lang: Lang = user?.language === "en" || (!user && status?.language === "en") ? "en" : "ar";
   const theme = (user?.theme ?? "system") as ThemePref;
   setLang(lang);
-  useEffect(() => applyTheme(theme), [theme]);
+  // قبل الرسم أيضاً: وإلا ومض المظهر الفاتح لحظة لمن اختار الداكن
+  useLayoutEffect(() => applyTheme(theme), [theme]);
 
   // إعادة إنشاء الشجرة فقط حين تتغير اللغة مع تغيّر الهوية (بدء التحميل، الدخول، الخروج):
   // لا شيء جارٍ يُفقد. أما تبديل الموظف نفسه للغته فيعيد الرسم في مكانه (المستهلكون للجلسة

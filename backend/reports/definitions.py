@@ -332,9 +332,12 @@ def gross_profit(p: Params) -> dict:
     sale_day = {s.id: _day(s.posted_at) for s in sales.only("id", "posted_at")}
     for s in sales.only("posted_at", "total"):
         days[_day(s.posted_at)]["revenue"] += s.total
-    for ln in SaleLine.objects.filter(sale_id__in=list(sale_day)).only(
+    # ربط بالجدول لا قائمة معرّفات: SQLite يرفض أكثر من 32,766 متغيراً في الاستعلام الواحد
+    for ln in SaleLine.objects.filter(sale__in=sales.values("id")).only(
         "sale_id", "cost_milli", "base_qty_milli", "cost_provisional"
     ):
+        if ln.sale_id not in sale_day:
+            continue  # بيع اعتُمد بين الاستعلامين: يدخل التقرير التالي كاملاً لا بتكلفته وحدها
         d = days[sale_day[ln.sale_id]]
         c = cost_of(ln.cost_milli, ln.base_qty_milli)
         d["cost_m"] += c
@@ -347,7 +350,9 @@ def gross_profit(p: Params) -> dict:
     ret_day = {r.id: _day(r.posted_at) for r in returns}
     for r in returns:
         days[ret_day[r.id]]["revenue"] -= r.total
-    for rl in SalesReturnLine.objects.filter(sales_return_id__in=list(ret_day)):
+    for rl in SalesReturnLine.objects.filter(sales_return__in=returns.values("id")):
+        if rl.sales_return_id not in ret_day:
+            continue
         days[ret_day[rl.sales_return_id]]["cost_m"] -= cost_of(rl.cost_milli, rl.base_qty_milli)
     rows = []
     for day in sorted(days):

@@ -18,6 +18,7 @@ import { get, HttpError, newKey, post } from "../http";
 import { t, type MessageKey } from "../i18n";
 import { can, canSell, isSupervisor, useSession } from "../session";
 import type { Customer } from "../types";
+import { CustomerForm } from "./CustomersScreen";
 
 interface Row {
   sequence: number;
@@ -76,6 +77,7 @@ export function StatementScreen() {
     | null
     | "waive"
     | "opening"
+    | "edit"
     | { reverse: Row }
     | { transfer: Transfer; decision: "confirmed" | "rejected" }
   >(null);
@@ -208,6 +210,9 @@ export function StatementScreen() {
       </div>
       {!readOnly && (
         <div className="row no-print">
+          {(isSupervisor(user) || can(user, "customer.credit")) && (
+            <Button onClick={() => setDialog("edit")}>{t("cust.edit")}</Button>
+          )}
           {c.credit > 0 && c.receivable > 0 && can(user, "credit.apply") && (
             <Button
               onClick={() =>
@@ -229,6 +234,18 @@ export function StatementScreen() {
             <Button onClick={() => setDialog("opening")}>{t("stmt.opening")}</Button>
           )}
         </div>
+      )}
+      {dialog === "edit" && (
+        <CustomerForm
+          customer={c}
+          onClose={() => setDialog(null)}
+          onSaved={() => {
+            setDialog(null);
+            setError(null);
+            setNote(t("cust.saved"));
+            load();
+          }}
+        />
       )}
       <div className="split">
         <section className="card split-main">

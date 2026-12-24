@@ -12,6 +12,7 @@ from rest_framework.exceptions import ValidationError
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from backend.accounts.models import RoleCode
 from backend.accounts.permissions import has_perm
 from backend.backup.models import BackupArtifact
 from backend.cash.models import CashKind, CashMovement, Shift, ShiftStatus
@@ -29,6 +30,7 @@ from backend.sales.models import BankStatus, PaymentMethod, Sale, SalePayment
 from backend.services import posting
 
 from . import permissions as P
+from .audit import record
 from .auth import LoginError, verify_supervisor
 from .common import idempotency_key, strict_int
 
@@ -228,6 +230,12 @@ class CustomerSerializer(serializers.Serializer):
     confirm_similar = serializers.BooleanField(default=False)
 
 
+class CustomerUpdateSerializer(CustomerSerializer):
+    """تعديل جزئي: الحقول المرسلة وحدها تتغير."""
+
+    credit_suspended = serializers.BooleanField()
+
+
 class CustomersView(APIView):
     permission_classes = [P.perm("customer.create", safe_allowed=P.READ_ALL)]
 
@@ -277,26 +285,55 @@ class CustomersView(APIView):
                 status=403,
             )
         if not d["confirm_similar"]:
-            similar = Customer.objects.filter(is_archived=False).filter(
-                Q(name__iexact=d["name"].strip())
-                | (Q(phone=d["phone"]) if d.get("phone") else Q(pk__in=[]))
-            )
+            similar = _similar_customers(d["name"], d.get("phone", ""))
             if similar.exists():
-                return Response(
-                    {
-                        "error": "similar",
-                        "detail": "يوجد عميل مشابه بنفس الاسم أو الهاتف. لا دمج آلي.",
-                        "similar": [customer_json(c) for c in similar[:5]],
-                    },
-                    status=409,
-                )
+                return _similar_response(similar)
         d.pop("confirm_similar")
-        c = Customer.objects.create(**d)
+        with transaction.atomic():
+            c = Customer.objects.create(**d)
+            record(
+                request.user,
+                "customer.create",
+                "customer",
+                c.id,
+                {
+                    "name": c.name,
+                    "phone": c.phone,
+                    "credit_allowed": c.credit_allowed,
+                    "credit_limit": c.credit_limit,
+                },
+            )
         return Response(customer_json(c, with_position=True), status=201)
 
 
+def _similar_customers(name: str, phone: str, exclude_id=None):
+    """عملاء بنفس الاسم أو الهاتف: تنبيه قبل الحفظ، لا دمج آلي."""
+    qs = Customer.objects.filter(is_archived=False).filter(
+        Q(name__iexact=name.strip()) | (Q(phone=phone) if phone else Q(pk__in=[]))
+    )
+    return qs.exclude(pk=exclude_id) if exclude_id else qs
+
+
+def _similar_response(similar) -> Response:
+    return Response(
+        {
+            "error": "similar",
+            "detail": "يوجد عميل مشابه بنفس الاسم أو الهاتف. لا دمج آلي.",
+            "similar": [customer_json(c) for c in similar[:5]],
+        },
+        status=409,
+    )
+
+
 class CustomerDetailView(APIView):
-    permission_classes = [P.perm("customer.credit", safe_allowed=P.READ_ALL)]
+    """بيانات العميل للمشرف، والآجل لمن يملك `customer.credit`، والسقف للمالك وحده.
+
+    كل تغيير يُسجَّل في سجل العمليات بالقيمة الجديدة والسابقة.
+    """
+
+    permission_classes = [P.roles(P.READ_ALL)]
+    IDENTITY = ("name", "phone", "area", "note")
+    CREDIT = ("credit_allowed", "credit_suspended", "credit_days")
 
     def get(self, request, pk):
         c = Customer.objects.get(pk=pk)
@@ -304,19 +341,43 @@ class CustomerDetailView(APIView):
 
     def patch(self, request, pk):
         c = Customer.objects.get(pk=pk)
-        if "credit_limit" in request.data and request.user.role_id != "owner":
+        may_credit = has_perm(request.user, "customer.credit")
+        may_identity = request.user.role_id in P.SUPERVISOR
+        if (
+            not (may_credit or may_identity)
+            or (any(f in request.data for f in self.IDENTITY) and not may_identity)
+            or (any(f in request.data for f in self.CREDIT) and not may_credit)
+        ):
+            return Response(
+                {"error": "permission_denied", "detail": "لا تملك صلاحية هذا الإجراء"}, status=403
+            )
+        if "credit_limit" in request.data and not (
+            may_credit and request.user.role_id == RoleCode.OWNER
+        ):
             return Response(
                 {"error": "permission_denied", "detail": "رفع السقف للمالك"}, status=403
             )
-        for field in ("credit_allowed", "credit_suspended"):
-            if field in request.data:
-                setattr(c, field, bool(request.data[field]))
-        if "credit_limit" in request.data:
-            value = request.data["credit_limit"]
-            if isinstance(value, bool) or not isinstance(value, int) or value < 0:
-                return Response({"error": "invalid", "detail": "السقف عدد صحيح"}, status=422)
-            c.credit_limit = value
-        c.save()
+        ser = CustomerUpdateSerializer(data=request.data, partial=True)
+        ser.is_valid(raise_exception=True)
+        d = dict(ser.validated_data)
+        confirmed = d.pop("confirm_similar", False)
+        changes = {f: v for f, v in d.items() if getattr(c, f) != v}
+        if ("name" in changes or "phone" in changes) and not confirmed:
+            similar = _similar_customers(
+                changes.get("name", ""), changes.get("phone", ""), exclude_id=c.pk
+            )
+            if similar.exists():
+                return _similar_response(similar)
+        if changes:
+            payload = {"name": changes.get("name", c.name)}
+            for field, value in changes.items():
+                payload[field] = value
+                payload[f"{field}_before"] = getattr(c, field)
+                setattr(c, field, value)
+            with transaction.atomic():
+                # الحقول المتغيرة وحدها: الرصيدان المشتقان لا يُكتبان من نسخة قديمة في الذاكرة
+                c.save(update_fields=list(changes))
+                record(request.user, "customer.update", "customer", c.id, payload)
         return Response(customer_json(c, with_position=True))
 
 
@@ -696,8 +757,6 @@ class SalesView(APIView):
                 sale, {**res.result, "approval_reason": approval_reason}, request.user
             )
             if approved_by is not None:
-                from .audit import record
-
                 record(
                     request.user,
                     "sale.supervisor_approval",

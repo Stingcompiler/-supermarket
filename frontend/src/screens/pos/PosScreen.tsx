@@ -56,12 +56,20 @@ type DialogState = null | "customer" | "newCustomer" | "held" | "supervisor" | {
 
 export const RETRY_BASE_MS = 2000;
 
+/** بحث الخادم في كل الأصناف (الاسم أو الكود أو الباركود). */
+async function searchProducts(q: string): Promise<Product[]> {
+  const rows = await get<Product[]>(`/api/products/?q=${encodeURIComponent(q)}`);
+  return Array.isArray(rows) ? rows : [];
+}
+
 export function PosScreen() {
   const navigate = useNavigate();
   const { user, setUser, status } = useSession();
   const [shift, setShift] = useState<ShiftPreview | null | undefined>(undefined);
   const [products, setProducts] = useState<Product[]>([]);
   const [search, setSearch] = useState("");
+  // الشبكة تحمل أول دفعة من الأصناف فقط؛ ما يُكتب يُبحث عنه في الخادم أيضاً
+  const [found, setFound] = useState<{ q: string; rows: Product[] }>({ q: "", rows: [] });
   const [searchError, setSearchError] = useState<string | null>(null);
   const [lines, setLines] = useState<CartLine[]>([]);
   const [customer, setCustomer] = useState<Customer | null>(null);
@@ -97,6 +105,20 @@ export function PosScreen() {
     loadProducts();
     loadShift();
   }, [loadProducts, loadShift]);
+  useEffect(() => {
+    const q = search.trim();
+    if (!q || q.includes("*")) return;
+    let stale = false;
+    const timer = setTimeout(() => {
+      searchProducts(q)
+        .then((rows) => !stale && setFound({ q, rows }))
+        .catch(() => undefined); // بلا رد: تبقى نتائج الدفعة المحمّلة
+    }, 200);
+    return () => {
+      stale = true;
+      clearTimeout(timer);
+    };
+  }, [search, products]);
 
   // خصم الفاتورة (أمر العمل 6.3): الخادم يفرض حد الدور؛ هنا عرض الحد وتوجيه الاعتماد فقط
   const gross = cartTotal(lines);
@@ -117,11 +139,13 @@ export function PosScreen() {
   const filtered = useMemo(() => {
     const q = search.trim();
     if (!q || q.includes("*")) return products;
-    return products.filter(
+    const local = products.filter(
       (x) =>
         x.name_ar.includes(q) || x.sku.toLowerCase() === q.toLowerCase() || x.barcodes.includes(q),
     );
-  }, [products, search]);
+    const ids = new Set(local.map((x) => x.id));
+    return found.q === q ? [...local, ...found.rows.filter((x) => !ids.has(x.id))] : local;
+  }, [products, search, found]);
 
   const addLine = (product: Product, qtyMilli: number, unit?: CartUnit) => {
     setLines((prev) => {
@@ -167,9 +191,16 @@ export function PosScreen() {
         return;
       }
     }
-    const matches = products.filter(
-      (x) => x.sku.toLowerCase() === code.toLowerCase() || x.name_ar === code,
-    );
+    const exact = (x: Product) => x.sku.toLowerCase() === code.toLowerCase() || x.name_ar === code;
+    let matches = products.filter(exact);
+    if (!matches.length) {
+      try {
+        matches = (await searchProducts(code)).filter(exact);
+      } catch (err) {
+        setSearchError(err instanceof Error ? err.message : String(err));
+        return;
+      }
+    }
     if (matches.length === 1) pickProduct(matches[0], qtyMilli);
     else setSearchError(t("pos.unknownBarcode")); // النص يبقى في الحقل
   };

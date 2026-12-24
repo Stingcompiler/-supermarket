@@ -16,6 +16,7 @@ from rest_framework.views import APIView
 from backend.alerts import engine as alerts
 from backend.cash.models import Shift, ShiftStatus
 from backend.core.models import AuditEvent, DocumentStatus
+from backend.core.textnorm import normalize, normalized
 from backend.ledger import aging
 from backend.ledger.credit import available as credit_available
 from backend.ledger.models import (
@@ -65,7 +66,9 @@ class SalesSearchView(APIView):
         qs = Sale.objects.select_related("customer", "posted_by").filter(reversal_of__isnull=True)
         q = request.query_params.get("q", "").strip()
         if q:
-            qs = qs.filter(Q(number__icontains=q) | Q(customer__name__icontains=q))
+            qs = qs.alias(name_norm=normalized("customer__name")).filter(
+                Q(number__icontains=q) | Q(name_norm__icontains=normalize(q))
+            )
         return Response([sale_json(s) for s in qs.order_by("-sequence")[:50]])
 
 

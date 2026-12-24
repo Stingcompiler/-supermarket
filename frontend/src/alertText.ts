@@ -34,6 +34,8 @@ export function describe(a: AlertItem): string {
       return `${t("alerts.d.difference")} ${money(n(d.difference))} — ${s(d.reason)}`;
     case "credit_over_limit":
       return `${s(d.number)} · ${t("alerts.d.debtAfter")} ${money(n(d.debt_after))} / ${money(n(d.credit_limit))} · ${t("alerts.d.approvedBy")} ${s(d.approved_by)}`;
+    case "below_cost":
+      return `${s(d.number)} · ${t("alerts.d.loss")} ${money(n(d.loss))}`;
     case "disk_low":
       return `${t("alerts.d.freeMb")} ${n(d.free_mb)} MB`;
     case "reader_data_age":
@@ -47,6 +49,7 @@ export function linkFor(a: AlertItem): string | null {
   const d = a.detail;
   switch (a.rule) {
     case "low_stock":
+    case "below_cost":
       return `/products/${s(d.product_id)}`;
     case "debt_due":
       return `/customers/${s(d.customer_id)}`;

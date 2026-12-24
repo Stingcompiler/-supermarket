@@ -18,7 +18,14 @@ from backend.core.version import app_version
 
 from . import permissions as P
 from .audit import record
-from .auth import LoginError, check_credentials, end_session, set_pin, start_session
+from .auth import (
+    LoginError,
+    check_credentials,
+    clear_password_lock,
+    end_session,
+    set_pin,
+    start_session,
+)
 
 ROLE_LABELS_EN = {
     "owner": "Owner",
@@ -385,6 +392,7 @@ class StaffDetailView(APIView):
                     {"error": "invalid", "detail": "كلمة المرور 8 أحرف على الأقل"}, status=422
                 )
             user.set_password(str(request.data["password"]))
+            clear_password_lock(user)
             changes["password"] = "reset"
         if request.data.get("pin"):
             try:

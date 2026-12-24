@@ -16,6 +16,7 @@ from . import views_posting3 as P3
 from . import views_reports as RP
 from . import views_store as S
 from . import views_update as UP
+from .pos_draft import PosDraftView
 
 urlpatterns = [
     path("status/", A.StatusView.as_view()),
@@ -51,7 +52,9 @@ urlpatterns = [
     path("shift/current/", S.CurrentShiftView.as_view()),
     path("shift/open/", S.OpenShiftView.as_view()),
     path("shift/<uuid:pk>/", S.ShiftDetailView.as_view()),
+    path("shift/<uuid:pk>/count/", S.CountShiftView.as_view()),
     path("shift/<uuid:pk>/close/", S.CloseShiftView.as_view()),
+    path("pos/draft/", PosDraftView.as_view()),
     path("cash-outs/", CSH.CashOutsView.as_view()),
     path("cash-outs/<uuid:pk>/reverse/", CSH.CashOutReverseView.as_view()),
     path("sales/", S.SalesView.as_view()),

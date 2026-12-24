@@ -64,6 +64,7 @@ export interface Customer {
   is_overdue?: boolean;
 }
 
+/** أرقام الدرج null للكاشير حتى يعدّ النقد (الخادم يحجبها). */
 export interface ShiftPreview {
   id: string;
   number: string;
@@ -74,16 +75,16 @@ export interface ShiftPreview {
   opening_cash: number;
   sales_count: number;
   sales_total: number;
-  cash_sales: number;
-  collections_cash: number;
-  refunds: number;
-  expenses: number;
-  withdrawals: number;
-  supplier_payments?: number;
+  cash_sales: number | null;
+  collections_cash: number | null;
+  refunds: number | null;
+  expenses: number | null;
+  withdrawals: number | null;
+  supplier_payments?: number | null;
   credit_sales: number;
   bank_pending: number;
   bank_confirmed: number;
-  expected_cash: number;
+  expected_cash: number | null;
 }
 
 export interface Sale {

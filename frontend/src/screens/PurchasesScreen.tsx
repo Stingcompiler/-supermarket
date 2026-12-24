@@ -14,7 +14,7 @@ import {
   StatusBadge,
 } from "../components/ui";
 import { dateOnly, money, parseAmount, parseQtyMilli, qty } from "../format";
-import { del, get, HttpError, post, put } from "../http";
+import { del, get, HttpError, patch, post, put } from "../http";
 import { t, type MessageKey } from "../i18n";
 import type { Product } from "../types";
 
@@ -139,19 +139,28 @@ export function PurchasesScreen() {
   );
 }
 
-function SupplierForm({ onClose, onSaved }: { onClose: () => void; onSaved: () => void }) {
-  const [f, setF] = useState({ name: "", phone: "" });
+export function SupplierForm({
+  supplier,
+  onClose,
+  onSaved,
+}: {
+  supplier?: { id: string; name: string; phone: string };
+  onClose: () => void;
+  onSaved: () => void;
+}) {
+  const [f, setF] = useState({ name: supplier?.name ?? "", phone: supplier?.phone ?? "" });
   const [error, setError] = useState<string | null>(null);
   return (
     <Dialog
-      title={t("sup.add")}
+      title={supplier ? t("sup.edit") : t("sup.add")}
       onClose={onClose}
       footer={
         <Button
           variant="primary"
           onClick={async () => {
             try {
-              await post("/api/suppliers/", f);
+              if (supplier) await patch(`/api/suppliers/${supplier.id}/`, f);
+              else await post("/api/suppliers/", f);
               onSaved();
             } catch (err) {
               setError(err instanceof HttpError ? err.message : String(err));

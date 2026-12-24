@@ -94,7 +94,29 @@ export function ShiftScreen() {
   useEffect(load, [load]);
 
   const countedValue = parseAmount(counted);
-  const diff = shift && countedValue !== null ? countedValue - shift.expected_cash : null;
+  // الخادم يحجب أرقام الدرج عن الكاشير؛ تظهر بعد تثبيت العدّ (يُسجَّل في سجل العمليات)
+  const [revealed, setRevealed] = useState<ShiftPreview | null>(null);
+  const blind = !!shift && shift.expected_cash === null;
+  const drawer = blind ? revealed : shift;
+  const expected = drawer?.expected_cash ?? null;
+  const diff = expected !== null && countedValue !== null ? countedValue - expected : null;
+
+  const count = async () => {
+    if (!shift) return;
+    if (countedValue === null) return setError(t("common.invalidAmount"));
+    setBusy(true);
+    setError(null);
+    try {
+      const r = await post<{ shift: ShiftPreview }>(`/api/shift/${shift.id}/count/`, {
+        counted_cash: countedValue,
+      });
+      setRevealed(r.shift);
+    } catch (err) {
+      setError(err instanceof HttpError ? err.message : String(err));
+    } finally {
+      setBusy(false);
+    }
+  };
 
   const close = async () => {
     if (!shift) return;
@@ -114,7 +136,10 @@ export function ShiftScreen() {
       setShift(null);
     } catch (err) {
       setError(err instanceof HttpError ? err.message : String(err));
-      if (err instanceof HttpError && err.status !== null) setKey(newKey());
+      if (err instanceof HttpError && err.status !== null) {
+        setKey(newKey());
+        setRevealed(null); // قد تكون حركة جديدة غيّرت المتوقع: يُعاد العدّ
+      }
     } finally {
       setBusy(false);
     }
@@ -220,54 +245,59 @@ export function ShiftScreen() {
             <span className="ltr">{dateTime(shift.opened_at)}</span>
           </p>
           <h3 className="sub-title">{t("shift.inDrawer")}</h3>
+          {!drawer && <p className="hint">{t("shift.blindHint")}</p>}
           <dl className="facts">
             <dt>{t("pos.openingCash")}</dt>
             <dd>
               <MoneyValue amount={shift.opening_cash} />
             </dd>
-            <dt>{t("shift.cashSales")}</dt>
-            <dd>
-              <MoneyValue amount={shift.cash_sales} />
-            </dd>
-            <dt>{t("shift.collections")}</dt>
-            <dd>
-              <MoneyValue amount={shift.collections_cash} />
-            </dd>
-            <dt>{t("shift.refunds")}</dt>
-            <dd>
-              <MoneyValue amount={shift.refunds} />
-            </dd>
-            {/* كل حركة تخرج من الدرج لها سطر يفسّر النقد المتوقع (3-U1) */}
-            {shift.expenses !== 0 && (
+            {drawer && (
               <>
-                <dt>{t("shift.expenses")}</dt>
+                <dt>{t("shift.cashSales")}</dt>
                 <dd>
-                  <MoneyValue amount={shift.expenses} />
+                  <MoneyValue amount={drawer.cash_sales ?? 0} />
+                </dd>
+                <dt>{t("shift.collections")}</dt>
+                <dd>
+                  <MoneyValue amount={drawer.collections_cash ?? 0} />
+                </dd>
+                <dt>{t("shift.refunds")}</dt>
+                <dd>
+                  <MoneyValue amount={drawer.refunds ?? 0} />
+                </dd>
+                {/* كل حركة تخرج من الدرج لها سطر يفسّر النقد المتوقع (3-U1) */}
+                {!!drawer.expenses && (
+                  <>
+                    <dt>{t("shift.expenses")}</dt>
+                    <dd>
+                      <MoneyValue amount={drawer.expenses} />
+                    </dd>
+                  </>
+                )}
+                {!!drawer.withdrawals && (
+                  <>
+                    <dt>{t("shift.withdrawals")}</dt>
+                    <dd>
+                      <MoneyValue amount={drawer.withdrawals} />
+                    </dd>
+                  </>
+                )}
+                {!!drawer.supplier_payments && (
+                  <>
+                    <dt>{t("shift.supplierPayments")}</dt>
+                    <dd>
+                      <MoneyValue amount={drawer.supplier_payments} />
+                    </dd>
+                  </>
+                )}
+                <dt>
+                  <strong>{t("shift.expected")}</strong>
+                </dt>
+                <dd>
+                  <MoneyValue amount={expected ?? 0} big />
                 </dd>
               </>
             )}
-            {shift.withdrawals !== 0 && (
-              <>
-                <dt>{t("shift.withdrawals")}</dt>
-                <dd>
-                  <MoneyValue amount={shift.withdrawals} />
-                </dd>
-              </>
-            )}
-            {!!shift.supplier_payments && (
-              <>
-                <dt>{t("shift.supplierPayments")}</dt>
-                <dd>
-                  <MoneyValue amount={shift.supplier_payments} />
-                </dd>
-              </>
-            )}
-            <dt>
-              <strong>{t("shift.expected")}</strong>
-            </dt>
-            <dd>
-              <MoneyValue amount={shift.expected_cash} big />
-            </dd>
           </dl>
           <h3 className="sub-title">{t("shift.outside")}</h3>
           <dl className="facts">
@@ -295,7 +325,12 @@ export function ShiftScreen() {
               <p>{t("shift.otherCashier")}</p>
             ) : (
               <div className="stack">
-                <BigAmountInput label={t("shift.counted")} value={counted} onChange={setCounted} />
+                <BigAmountInput
+                  label={t("shift.counted")}
+                  value={counted}
+                  onChange={setCounted}
+                  disabled={!!revealed}
+                />
                 <p className="hint">{t("shift.countHint")}</p>
                 {diff !== null && (
                   <p>
@@ -317,14 +352,32 @@ export function ShiftScreen() {
                   />
                 )}
                 <InlineError message={error} />
-                <Button
-                  variant="primary"
-                  size="lg"
-                  onClick={close}
-                  disabled={busy || counted === ""}
-                >
-                  {busy ? t("backup.running") : t("shift.close")}
-                </Button>
+                {drawer ? (
+                  <>
+                    <Button
+                      variant="primary"
+                      size="lg"
+                      onClick={close}
+                      disabled={busy || counted === ""}
+                    >
+                      {busy ? t("backup.running") : t("shift.close")}
+                    </Button>
+                    {revealed && (
+                      <Button variant="text" onClick={() => setRevealed(null)} disabled={busy}>
+                        {t("shift.recount")}
+                      </Button>
+                    )}
+                  </>
+                ) : (
+                  <Button
+                    variant="primary"
+                    size="lg"
+                    onClick={count}
+                    disabled={busy || counted === ""}
+                  >
+                    {t("shift.confirmCount")}
+                  </Button>
+                )}
               </div>
             )}
           </aside>

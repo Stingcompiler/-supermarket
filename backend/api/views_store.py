@@ -12,12 +12,14 @@ from rest_framework.exceptions import ValidationError
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from backend.accounts.models import RoleCode
 from backend.accounts.permissions import has_perm
 from backend.backup.models import BackupArtifact
 from backend.cash.models import CashKind, CashMovement, Shift, ShiftStatus
 from backend.catalog.models import Barcode, Product, Unit
 from backend.core import store_settings
 from backend.core.models import DocumentStatus
+from backend.core.textnorm import normalize, normalized
 from backend.inventory.models import StockBalance
 from backend.ledger.models import CustomerReceipt, ReceiptKind, ReceivableEntry
 from backend.ledger.position import compute_position, statement
@@ -28,6 +30,7 @@ from backend.printing.sale_receipt import sale_receipt
 from backend.sales.models import BankStatus, PaymentMethod, Sale, SalePayment
 from backend.services import posting
 
+from . import bank_refs, pos_draft
 from . import permissions as P
 from .audit import record
 from .auth import LoginError, verify_supervisor
@@ -71,6 +74,9 @@ def product_json(p: Product, show_cost: bool = False) -> dict:
     return data
 
 
+PRODUCTS_PAGE = 60  # تعرفه شاشة الأصناف: دفعة كاملة تعني أن هناك المزيد
+
+
 def _products_qs():
     return Product.objects.select_related("base_unit", "balance").prefetch_related(
         "barcodes", "units__unit"
@@ -96,11 +102,26 @@ class ProductsView(APIView):
         q = request.query_params.get("q", "").strip()
         qs = _products_qs().filter(is_active=True)
         if q:
-            qs = qs.filter(
-                Q(name_ar__icontains=q) | Q(sku__iexact=q) | Q(barcodes__code=q)
-            ).distinct()
+            qs = (
+                qs.alias(name_norm=normalized("name_ar"))
+                .filter(
+                    Q(name_norm__icontains=normalize(q)) | Q(sku__iexact=q) | Q(barcodes__code=q)
+                )
+                .distinct()
+            )
+        category = request.query_params.get("category", "")
+        if category == "none":
+            qs = qs.filter(category__isnull=True)
+        elif category:
+            try:
+                qs = qs.filter(category_id=uuid.UUID(category))
+            except ValueError:
+                return Response({"error": "invalid", "detail": "فئة غير معروفة"}, status=422)
+        offset = request.query_params.get("offset", "")
+        start = int(offset) if offset.isascii() and offset.isdigit() and len(offset) < 10 else 0
         show = has_perm(request.user, "cost.view")
-        return Response([product_json(p, show) for p in qs.order_by("name_ar")[:60]])
+        page = qs.order_by("name_ar", "id")[start : start + PRODUCTS_PAGE]
+        return Response([product_json(p, show) for p in page])
 
     def post(self, request):
         ser = ProductCreateSerializer(
@@ -140,6 +161,13 @@ class ProductsView(APIView):
                 posting.post_opening_stock(
                     request.user, product.id, d["opening_qty_milli"], d["opening_cost_milli"], key
                 )
+            record(
+                request.user,
+                "catalog.product.create",
+                "product",
+                product.id,
+                {"name": product.name_ar, "code": product.sku, "sale_price": product.sale_price},
+            )
         return Response(product_json(_products_qs().get(pk=product.pk)), status=201)
 
 
@@ -242,7 +270,9 @@ class CustomersView(APIView):
         q = request.query_params.get("q", "").strip()
         qs = Customer.objects.filter(is_archived=False)
         if q:
-            qs = qs.filter(Q(name__icontains=q) | Q(phone__icontains=q))
+            qs = qs.alias(name_norm=normalized("name")).filter(
+                Q(name_norm__icontains=normalize(q)) | Q(phone__icontains=normalize(q))
+            )
         if request.query_params.get("filter") == "debt":
             qs = qs.filter(receivable_balance__gt=0)
         today = timezone.localdate()
@@ -397,6 +427,9 @@ class CustomerStatementView(APIView):
                 "reference": p.reference,
                 "received_by": p.received_by,
                 "at": p.sale.posted_at.isoformat(),
+                "duplicate_of": [
+                    u["number"] for u in bank_refs.previous_uses(p.reference, exclude_payment=p.pk)
+                ],
             }
             for p in SalePayment.objects.select_related("sale").filter(
                 sale__customer=c,
@@ -443,6 +476,7 @@ class ReceiptCreateSerializer(serializers.Serializer):
     reference = serializers.CharField(max_length=80, required=False, allow_blank=True)
     received_by = serializers.CharField(max_length=80, required=False, allow_blank=True)
     allocations = serializers.ListField(child=serializers.DictField(), required=False)
+    confirm_duplicate_reference = serializers.BooleanField(default=False)
 
 
 class CustomerReceiptsView(APIView):
@@ -465,17 +499,30 @@ class CustomerReceiptsView(APIView):
                 raise ValidationError({"detail": "معرّف القيد غير صالح"}) from exc
             manual.append((entry_id, amount))
         manual = manual or None
+        key = idempotency_key(request)
+        uses = bank_refs.previous_uses(d.get("reference", "")) if d["method"] == "bank" else []
+        if uses and not d["confirm_duplicate_reference"] and not bank_refs.already_done(key):
+            return bank_refs.duplicate_response(uses)
         res = posting.post_receipt(
             request.user,
             pk,
             d["amount"],
             d["method"],
-            idempotency_key(request),
+            key,
             shift_id=shift.id if shift and d["method"] == "cash" else None,
             reference=d.get("reference", ""),
             received_by=d.get("received_by", ""),
             manual_allocations=manual,
         )
+        if uses and not res.replayed:
+            bank_refs.record_override(
+                request.user,
+                "customer_receipt",
+                res.document_id,
+                res.result.get("number"),
+                d["reference"],
+                uses,
+            )
         return Response(
             {"id": str(res.document_id), "replayed": res.replayed, **res.result},
             status=200 if res.replayed else 201,
@@ -502,6 +549,10 @@ class BankPaymentsView(APIView):
                     "reference": p.reference,
                     "received_by": p.received_by,
                     "at": p.sale.posted_at.isoformat(),
+                    "duplicate_of": [
+                        u["number"]
+                        for u in bank_refs.previous_uses(p.reference, exclude_payment=p.pk)
+                    ],
                 }
                 for p in qs
             ]
@@ -513,7 +564,24 @@ class BankDecisionView(APIView):
 
     def post(self, request, pk):
         decision = request.data.get("decision")
-        res = posting.confirm_bank_transfer(request.user, pk, decision, idempotency_key(request))
+        key = idempotency_key(request)
+        payment = SalePayment.objects.select_related("sale").filter(pk=pk).first()
+        uses = (
+            bank_refs.previous_uses(payment.reference, exclude_payment=payment.pk)
+            if payment is not None and decision == BankStatus.CONFIRMED
+            else []
+        )
+        if (
+            uses
+            and request.data.get(bank_refs.CONFIRM_FIELD) is not True
+            and not bank_refs.already_done(key)
+        ):
+            return bank_refs.duplicate_response(uses)
+        res = posting.confirm_bank_transfer(request.user, pk, decision, key)
+        if uses and not res.replayed:
+            bank_refs.record_override(
+                request.user, "sale_payment", pk, payment.sale.number, payment.reference, uses
+            )
         return Response({"replayed": res.replayed, **res.result})
 
 
@@ -557,12 +625,70 @@ def _shift_preview(shift: Shift) -> dict:
     }
 
 
+# ما يُحسب منه النقد المتوقع: لا يصل للكاشير قبل أن يعدّ الدرج بنفسه
+DRAWER_FIELDS = (
+    "cash_sales",
+    "collections_cash",
+    "refunds",
+    "expenses",
+    "withdrawals",
+    "supplier_payments",
+    "expected_cash",
+)
+
+
+def shift_for(user, shift: Shift) -> dict:
+    """الوردية كما يراها المستخدم: المفتوحة بلا أرقام الدرج للكاشير حتى يُدخل المعدود."""
+    data = _shift_preview(shift)
+    if user.role_id == RoleCode.CASHIER and shift.status == ShiftStatus.OPEN:
+        data.update(dict.fromkeys(DRAWER_FIELDS))
+    return data
+
+
 class CurrentShiftView(APIView):
     permission_classes = [P.roles(P.READ_ALL)]
 
     def get(self, request):
         shift = Shift.objects.filter(status=ShiftStatus.OPEN).select_related("opened_by").first()
-        return Response({"shift": _shift_preview(shift) if shift else None})
+        return Response({"shift": shift_for(request.user, shift) if shift else None})
+
+
+class CountShiftView(APIView):
+    """العدّ قبل الكشف: يُدخل الكاشير المعدود فيُسجَّل، ثم يظهر المتوقع والفرق.
+
+    إعادة العدّ مسموحة (خطأ كتابة)، وكل مرة تُسجَّل فيرى المالك إن تغيّر الرقم بعد كشف الفرق.
+    """
+
+    permission_classes = [P.perm("shift.own")]
+
+    def post(self, request, pk):
+        counted = request.data.get("counted_cash")
+        if isinstance(counted, bool) or not isinstance(counted, int) or counted < 0:
+            return Response(
+                {"error": "invalid", "detail": "المعدود عدد صحيح يُدخله الإنسان"}, status=422
+            )
+        shift = Shift.objects.select_related("opened_by").get(pk=pk)
+        if shift.status != ShiftStatus.OPEN:
+            return Response({"error": "shift_error", "detail": "الوردية مغلقة"}, status=409)
+        if request.user.role_id == RoleCode.CASHIER and shift.opened_by_id != request.user.id:
+            return Response(
+                {"error": "permission_denied", "detail": "الوردية لكاشير آخر"}, status=403
+            )
+        preview = _shift_preview(shift)
+        difference = counted - preview["expected_cash"]
+        record(
+            request.user,
+            "shift.count",
+            "shift",
+            shift.id,
+            {
+                "number": shift.number,
+                "counted_cash": counted,
+                "expected_cash": preview["expected_cash"],
+                "difference": difference,
+            },
+        )
+        return Response({"shift": preview, "difference": difference})
 
 
 class OpenShiftView(APIView):
@@ -574,7 +700,9 @@ class OpenShiftView(APIView):
             return Response({"error": "invalid", "detail": "الرصيد الافتتاحي عدد صحيح"}, status=422)
         res = posting.open_shift(request.user, amount, idempotency_key(request))
         shift = Shift.objects.select_related("opened_by").get(pk=res.document_id)
-        return Response({"shift": _shift_preview(shift), "replayed": res.replayed}, status=201)
+        return Response(
+            {"shift": shift_for(request.user, shift), "replayed": res.replayed}, status=201
+        )
 
 
 class CloseShiftView(APIView):
@@ -609,7 +737,7 @@ class ShiftDetailView(APIView):
 
     def get(self, request, pk):
         shift = Shift.objects.select_related("opened_by").get(pk=pk)
-        data = _shift_preview(shift)
+        data = shift_for(request.user, shift)
         if shift.status == ShiftStatus.CLOSED:
             data["close"] = {
                 **shift.close.summary,
@@ -644,6 +772,8 @@ class SaleCreateSerializer(serializers.Serializer):
     supervisor = serializers.DictField(required=False)
     use_credit = serializers.BooleanField(default=False)
     discount = strict_int("الخصم", 0, required=False, default=0)  # خصم الفاتورة (أمر العمل 6.3)
+    confirm_duplicate_reference = serializers.BooleanField(default=False)
+    cart_id = serializers.CharField(max_length=64, required=False, allow_blank=True)
 
 
 def sale_json(s: Sale) -> dict:
@@ -699,6 +829,12 @@ class SalesView(APIView):
             return Response(
                 {"error": "shift_error", "detail": "افتح الوردية قبل البيع"}, status=422
             )
+        bank_references = [
+            p.get("reference", "") for p in d["payments"] if p["method"] == "bank" and p["amount"]
+        ]
+        uses = [u for ref in bank_references for u in bank_refs.previous_uses(ref)]
+        if uses and not d["confirm_duplicate_reference"] and not bank_refs.already_done(key):
+            return bank_refs.duplicate_response(uses)
         approved_by = None
         approval_reason = ""
         sup = d.get("supervisor")
@@ -741,6 +877,8 @@ class SalesView(APIView):
             use_credit=d.get("use_credit", False),
             discount=d.get("discount", 0),
         )
+        if d.get("cart_id"):
+            pos_draft.mark_posting(d["cart_id"], key)
         res = posting.post_sale(request.user, data, key)
         sale = Sale.objects.select_related("customer", "posted_by").get(pk=res.document_id)
         if not res.replayed:
@@ -749,6 +887,11 @@ class SalesView(APIView):
             alerts.on_sale_posted(
                 sale, {**res.result, "approval_reason": approval_reason}, request.user
             )
+            alerts.on_sale_below_cost(sale)
+            if uses:
+                bank_refs.record_override(
+                    request.user, "sale", sale.id, sale.number, ", ".join(bank_references), uses
+                )
             if approved_by is not None:
                 record(
                     request.user,
@@ -911,11 +1054,11 @@ class DashboardView(APIView):
                 if last
                 else None,
                 "backup_overdue": last is None or hours > 24,
-                "shift": _shift_preview(shift) if shift else None,
+                "shift": shift_for(request.user, shift) if shift else None,
                 "cash_in_drawer": (
                     CashMovement.objects.filter(shift=shift).aggregate(s=Sum("amount"))["s"] or 0
                 )
-                if shift
+                if shift and request.user.role_id != RoleCode.CASHIER
                 else None,
             }
         )

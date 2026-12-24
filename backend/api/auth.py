@@ -1,7 +1,7 @@
 """جلسة الموظف فوق جلسة التشغيل.
 
 لا يُستخدم `django.contrib.auth.login` (يكتب last_login عبر إشارة)؛ المعرّف يُحفظ في
-الكوكي الموقّعة. لا كتابة إلا عدّاد محاولات PIN في وضع المتجر.
+الكوكي الموقّعة. لا كتابة إلا عدّادا المحاولات الخاطئة في وضع المتجر.
 """
 
 import datetime as dt
@@ -17,6 +17,9 @@ from backend.core import runtime
 SESSION_USER = "raf_user"
 PIN_MAX_ATTEMPTS = 5
 PIN_LOCK_MINUTES = 15
+# أرخى من الرقم السري عمداً: كلمة المرور أطول، وقفل المالك طويلاً يعطّل المتجر
+PASSWORD_MAX_ATTEMPTS = 10
+PASSWORD_LOCK_MINUTES = 5
 
 
 class StaffSessionAuthentication(BaseAuthentication):
@@ -57,15 +60,12 @@ def check_credentials(
     if user is None:
         raise LoginError("اسم المستخدم أو الرقم السري غير صحيح")
     if password is not None:
-        # في وضع القراءة لا نمرّر setter: ترقية التجزئة تكتب في قاعدة للقراءة فقط
-        ok = (
-            check_password(password, user.password)
-            if runtime.mode() == runtime.READER
-            else user.check_password(password)
-        )
-        if not ok:
-            raise LoginError("اسم المستخدم أو كلمة المرور غير صحيحة")
-        return user
+        if runtime.mode() == runtime.READER:
+            # قاعدة للقراءة فقط: لا setter لترقية التجزئة، ولا عدّاد محاولات
+            if not check_password(password, user.password):
+                raise LoginError("اسم المستخدم أو كلمة المرور غير صحيحة")
+            return user
+        return _check_store_password(user, password)
     if pin is None:
         raise LoginError("أدخل الرقم السري")
     if runtime.mode() == runtime.READER:
@@ -92,6 +92,36 @@ def check_credentials(
         )
     user.save(update_fields=["pin_failed_attempts"])
     raise LoginError("الرقم السري غير صحيح", remaining=remaining)
+
+
+def _check_store_password(user: User, password: str) -> User:
+    now = timezone.now()
+    if user.password_locked_until and user.password_locked_until > now:
+        raise LoginError(
+            "الحساب مقفل مؤقتاً بعد محاولات خاطئة", locked_until=user.password_locked_until
+        )
+    fields = ["password_failed_attempts", "password_locked_until"]
+    if user.check_password(password):
+        if user.password_failed_attempts or user.password_locked_until:
+            clear_password_lock(user)
+            user.save(update_fields=fields)
+        return user
+    user.password_failed_attempts += 1
+    if user.password_failed_attempts >= PASSWORD_MAX_ATTEMPTS:
+        user.password_locked_until = now + dt.timedelta(minutes=PASSWORD_LOCK_MINUTES)
+        user.password_failed_attempts = 0
+        user.save(update_fields=fields)
+        raise LoginError(
+            "قُفل الدخول بكلمة المرور 5 دقائق بعد 10 محاولات خاطئة",
+            locked_until=user.password_locked_until,
+        )
+    user.save(update_fields=fields)
+    raise LoginError("اسم المستخدم أو كلمة المرور غير صحيحة")
+
+
+def clear_password_lock(user: User) -> None:
+    user.password_failed_attempts = 0
+    user.password_locked_until = None
 
 
 def verify_supervisor(username: str, pin: str) -> User:

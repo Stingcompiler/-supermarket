@@ -19,6 +19,7 @@ import { t, type MessageKey } from "../i18n";
 import { can, canSell, isSupervisor, useSession } from "../session";
 import type { Customer } from "../types";
 import { CustomerForm } from "./CustomersScreen";
+import { DuplicateUses, type ReferenceUse } from "./pos/PosScreen";
 
 interface Row {
   sequence: number;
@@ -41,6 +42,7 @@ interface Transfer {
   reference: string;
   received_by: string;
   at: string;
+  duplicate_of?: string[];
 }
 
 interface Statement {
@@ -66,6 +68,8 @@ export function StatementScreen() {
   const [amount, setAmount] = useState("");
   const [method, setMethod] = useState<"cash" | "bank">("cash");
   const [reference, setReference] = useState("");
+  const [receivedBy, setReceivedBy] = useState("");
+  const [duplicate, setDuplicate] = useState<ReferenceUse[] | null>(null);
   const [manual, setManual] = useState(false);
   const [alloc, setAlloc] = useState<Record<string, string>>({});
   const [result, setResult] = useState<ReceiptResult | null>(null);
@@ -91,7 +95,7 @@ export function StatementScreen() {
   }, [id]);
   useEffect(load, [load]);
 
-  const pay = async () => {
+  const pay = async (confirmDuplicate = false) => {
     const value = parseAmount(amount);
     if (value === null || value < 1) return setError(t("common.invalidAmount"));
     if (method === "bank" && !reference.trim()) return setError(t("pos.bankNeedsRef"));
@@ -105,16 +109,29 @@ export function StatementScreen() {
     try {
       const r = await post<ReceiptResult>(
         `/api/customers/${id}/receipts/`,
-        { amount: value, method, reference: reference.trim(), allocations },
+        {
+          amount: value,
+          method,
+          reference: reference.trim(),
+          received_by: method === "bank" ? receivedBy.trim() : "",
+          allocations,
+          confirm_duplicate_reference: confirmDuplicate,
+        },
         key,
       );
       setResult(r);
       setAmount("");
       setReference("");
+      setReceivedBy("");
+      setDuplicate(null);
       setAlloc({});
       setKey(newKey());
       load();
     } catch (err) {
+      if (err instanceof HttpError && err.code === "duplicate_reference") {
+        setDuplicate((err.body.uses as ReferenceUse[] | undefined) ?? []);
+        return;
+      }
       // بلا رد: نعيد المحاولة بنفس المفتاح فلا يتكرر السند
       setError(err instanceof HttpError ? err.message : String(err));
     } finally {
@@ -135,10 +152,18 @@ export function StatementScreen() {
     }
   };
 
-  const decide = async (paymentId: string, decision: "confirmed" | "rejected") => {
+  const decide = async (
+    paymentId: string,
+    decision: "confirmed" | "rejected",
+    sawDuplicate: boolean,
+  ) => {
     setDeciding(true);
     try {
-      await post(`/api/bank-payments/${paymentId}/decision/`, { decision }, newKey());
+      await post(
+        `/api/bank-payments/${paymentId}/decision/`,
+        { decision, confirm_duplicate_reference: sawDuplicate },
+        newKey(),
+      );
       setNote(decision === "confirmed" ? t("pay.transferConfirmed") : t("pay.transferRejected"));
       setDialog(null);
       load();
@@ -257,6 +282,9 @@ export function StatementScreen() {
               <span className="ltr">{p.sale_number}</span>
               <MoneyValue amount={p.amount} />
               <span className="ltr">{p.reference}</span>
+              {!!p.duplicate_of?.length && (
+                <StatusBadge tone="danger">{t("pay.duplicateBadge")}</StatusBadge>
+              )}
               {!readOnly && can(user, "bank.confirm") && (
                 <span className="row">
                   <Button
@@ -398,8 +426,26 @@ export function StatementScreen() {
                     label={t("pos.bankRef")}
                     className="ltr"
                     value={reference}
-                    onChange={(e) => setReference(e.target.value)}
+                    onChange={(e) => {
+                      setReference(e.target.value);
+                      setDuplicate(null);
+                    }}
                   />
+                )}
+                {method === "bank" && (
+                  <Field
+                    label={t("pay.receivedBy")}
+                    value={receivedBy}
+                    onChange={(e) => setReceivedBy(e.target.value)}
+                  />
+                )}
+                {method === "bank" && duplicate && (
+                  <Alert tone="warning" title={t("pos.duplicateRef")}>
+                    <DuplicateUses uses={duplicate} />
+                    <Button variant="danger" onClick={() => pay(true)} disabled={busy}>
+                      {t("pos.duplicateContinue")}
+                    </Button>
+                  </Alert>
                 )}
                 {isSupervisor(user) && st.open_entries.length > 0 && (
                   <label className="check">
@@ -434,7 +480,7 @@ export function StatementScreen() {
                   </div>
                 )}
                 <InlineError message={error} />
-                <Button variant="primary" size="lg" onClick={pay} disabled={busy}>
+                <Button variant="primary" size="lg" onClick={() => pay()} disabled={busy}>
                   {t("pay.submit")}
                 </Button>
               </div>
@@ -482,7 +528,13 @@ export function StatementScreen() {
               <Button
                 variant={dialog.decision === "rejected" ? "danger" : "primary"}
                 loading={deciding}
-                onClick={() => decide(dialog.transfer.id, dialog.decision)}
+                onClick={() =>
+                  decide(
+                    dialog.transfer.id,
+                    dialog.decision,
+                    !!dialog.transfer.duplicate_of?.length,
+                  )
+                }
               >
                 {dialog.decision === "confirmed"
                   ? t("pay.confirmTransfer")
@@ -505,6 +557,14 @@ export function StatementScreen() {
             <dt>{t("stmt.date")}</dt>
             <dd className="ltr">{dateTime(dialog.transfer.at)}</dd>
           </dl>
+          {dialog.decision === "confirmed" && !!dialog.transfer.duplicate_of?.length && (
+            <Alert tone="danger" title={t("pos.duplicateRef")}>
+              <p>
+                {t("pos.duplicateBody")}{" "}
+                <span className="ltr">{dialog.transfer.duplicate_of.join(", ")}</span>
+              </p>
+            </Alert>
+          )}
           <Alert
             tone={dialog.decision === "confirmed" ? "success" : "warning"}
             title={dialog.decision === "confirmed" ? t("pay.confirmEffect") : t("pay.rejectEffect")}

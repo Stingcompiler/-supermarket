@@ -14,10 +14,12 @@ const ACTIONS: Record<string, MessageKey> = {
   "debt.waive": "audit.action.debt.waive",
   "opening_balance.post": "audit.action.opening_balance.post",
   "shift.open": "audit.action.shift.open",
+  "shift.count": "audit.action.shift.count",
   "shift.close": "audit.action.shift.close",
   "cash.out": "audit.action.cash.out",
   "cash.out.reverse": "audit.action.cash.out.reverse",
   "bank.confirm": "audit.action.bank.confirm",
+  "bank.duplicate_reference": "audit.action.bank.duplicate_reference",
   "stock.opening": "audit.action.stock.opening",
   "purchase.draft.create": "audit.action.purchase.draft.create",
   "purchase.draft.update": "audit.action.purchase.draft.update",
@@ -68,6 +70,7 @@ const ACTIONS: Record<string, MessageKey> = {
 
 const FIELDS: Record<string, MessageKey> = {
   number: "audit.field.number",
+  used_in: "audit.field.used_in",
   total: "audit.field.total",
   amount: "audit.field.amount",
   cash: "audit.field.cash",

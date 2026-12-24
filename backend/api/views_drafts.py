@@ -15,6 +15,7 @@ from rest_framework.views import APIView
 from backend.catalog.models import Product, ProductUnit
 from backend.core.models import DocumentStatus, Sequence
 from backend.core.money import MoneyError, check_amount, check_milli, line_total
+from backend.core.textnorm import normalize, normalized
 from backend.inventory.models import (
     Adjustment,
     AdjustmentReason,
@@ -72,7 +73,7 @@ class SuppliersView(APIView):
         qs = Supplier.objects.filter(is_archived=False).order_by("name")
         q = request.query_params.get("q", "").strip()
         if q:
-            qs = qs.filter(name__icontains=q)
+            qs = qs.alias(name_norm=normalized("name")).filter(name_norm__icontains=normalize(q))
         return Response([supplier_json(s) for s in qs])
 
     def post(self, request):
@@ -100,19 +101,25 @@ class SupplierDetailView(APIView):
 
     def patch(self, request, pk):
         s = Supplier.objects.get(pk=pk)
+        wanted = {}
         for f, n in (("name", 120), ("phone", 40), ("note", 300)):
             if f in request.data:
-                setattr(s, f, str(request.data[f])[:n])
+                wanted[f] = str(request.data[f]).strip()[:n]
+        if "name" in wanted and not _visible_text(wanted["name"]):
+            return _invalid("اسم المورد مطلوب")
         if "is_archived" in request.data:
-            s.is_archived = bool(request.data["is_archived"])
-        s.save()
-        record(
-            request.user,
-            "supplier.update",
-            "supplier",
-            s.id,
-            {k: request.data[k] for k in request.data},
-        )
+            if not isinstance(request.data["is_archived"], bool):
+                return _invalid("is_archived قيمة منطقية")
+            wanted["is_archived"] = request.data["is_archived"]
+        changes = {f: v for f, v in wanted.items() if getattr(s, f) != v}
+        if changes:
+            before = {f"{f}_before": getattr(s, f) for f in changes}
+            for f, v in changes.items():
+                setattr(s, f, v)
+            with transaction.atomic():
+                # الحقول المتغيرة وحدها: الرصيد المستحق مشتق ولا يُكتب من نسخة قديمة
+                s.save(update_fields=list(changes))
+                record(request.user, "supplier.update", "supplier", s.id, {**changes, **before})
         return Response(supplier_json(s))
 
 

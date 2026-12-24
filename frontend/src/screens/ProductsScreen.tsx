@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { Button } from "../components/Button";
 import { AppShell } from "../components/Shell";
@@ -8,6 +8,8 @@ import { t } from "../i18n";
 import { useSession } from "../session";
 import type { Product } from "../types";
 import { ProductForm } from "./ProductForm";
+
+const PAGE = 60; // PRODUCTS_PAGE في الخادم: دفعة كاملة تعني أن هناك المزيد
 
 export function ProductsScreen() {
   const navigate = useNavigate();
@@ -19,14 +21,31 @@ export function ProductsScreen() {
   const [adding, setAdding] = useState(false);
   const [newCategory, setNewCategory] = useState("");
   const [catError, setCatError] = useState<string | null>(null);
+  const [more, setMore] = useState(false);
+  const request = useRef(0); // رد بحث قديم لا يستبدل الأحدث
+  const fetchPage = useCallback(
+    (offset: number) => {
+      const id = ++request.current;
+      const params =
+        (category === "all" ? "" : `&category=${category}`) + (offset ? `&offset=${offset}` : "");
+      get<Product[]>(`/api/products/?q=${encodeURIComponent(q)}${params}`)
+        .then((rows) => {
+          if (id !== request.current) return;
+          setItems((prev) => (offset ? [...prev, ...rows] : rows));
+          setMore(rows.length === PAGE);
+        })
+        .catch(() => {
+          if (id === request.current && !offset) setItems([]);
+        });
+    },
+    [q, category],
+  );
   const load = useCallback(() => {
-    get<Product[]>(`/api/products/?q=${encodeURIComponent(q)}`)
-      .then(setItems)
-      .catch(() => setItems([]));
+    fetchPage(0);
     get<{ id: string; name_ar: string }[]>("/api/categories/")
       .then(setCategories)
       .catch(() => setCategories([]));
-  }, [q]);
+  }, [fetchPage]);
   useEffect(load, [load]);
   const addCategory = async () => {
     setCatError(null);
@@ -38,8 +57,6 @@ export function ProductsScreen() {
       setCatError(err instanceof HttpError ? err.message : String(err));
     }
   };
-  const shown =
-    category === "all" ? items : items.filter((p) => (p.category_id ?? "none") === category);
   const canAdd =
     !readOnly && (user?.role === "owner" || user?.role === "manager" || user?.role === "stock");
   return (
@@ -93,7 +110,7 @@ export function ProductsScreen() {
             { key: "price", label: t("product.price"), align: "end" },
             { key: "stock", label: t("product.stock"), align: "end" },
           ]}
-          rows={shown.map((p) => ({
+          rows={items.map((p) => ({
             id: p.id,
             onClick: () => navigate(`/products/${p.id}`),
             cells: {
@@ -111,6 +128,11 @@ export function ProductsScreen() {
             },
           }))}
         />
+        {more && (
+          <div className="row">
+            <Button onClick={() => fetchPage(items.length)}>{t("product.more")}</Button>
+          </div>
+        )}
       </div>
       {adding && (
         <ProductForm

@@ -42,6 +42,9 @@ class User(AbstractBaseUser):
     pin_hash = models.CharField(max_length=128, blank=True)
     pin_failed_attempts = models.PositiveSmallIntegerField(default=0)
     pin_locked_until = models.DateTimeField(null=True, blank=True)
+    # عدّاد كلمة المرور مستقل عن الرقم السري: قفل أحدهما لا يقفل الآخر
+    password_failed_attempts = models.PositiveSmallIntegerField(default=0)
+    password_locked_until = models.DateTimeField(null=True, blank=True)
     language = models.CharField(max_length=2, default="ar")
     theme = models.CharField(max_length=6, default="system")  # system | light | dark
     created_at = models.DateTimeField(auto_now_add=True)

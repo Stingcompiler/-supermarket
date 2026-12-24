@@ -113,6 +113,7 @@ export function BigAmountInput(props: {
   value: string;
   onChange: (v: string) => void;
   autoFocus?: boolean;
+  disabled?: boolean;
   error?: string;
 }) {
   const id = useId();
@@ -126,6 +127,7 @@ export function BigAmountInput(props: {
         autoComplete="off"
         value={props.value}
         autoFocus={props.autoFocus}
+        disabled={props.disabled}
         onChange={(e) => props.onChange(e.target.value)}
       />
       {props.error && (

@@ -3,6 +3,7 @@
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from backend.accounts.models import RoleCode
 from backend.cash.models import CashOut, Shift, ShiftStatus
 from backend.services import posting
 
@@ -49,8 +50,11 @@ class CashOutsView(APIView):
             idempotency_key(request),
             category=str(d.get("category", "")),
         )
+        result = dict(res.result)
+        if request.user.role_id == RoleCode.CASHIER:
+            result.pop("drawer_after", None)  # هو النقد المتوقع بعينه؛ يُعرف بعد العدّ
         return Response(
-            {"result": res.result, "id": str(res.document_id), "replayed": res.replayed},
+            {"result": result, "id": str(res.document_id), "replayed": res.replayed},
             status=200 if res.replayed else 201,
         )
 

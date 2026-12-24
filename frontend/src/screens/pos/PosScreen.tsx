@@ -20,6 +20,7 @@ import { dateTime, money, parseAmount, parseQtyMilli } from "../../format";
 import { get, HttpError, newKey, post } from "../../http";
 import { t } from "../../i18n";
 import { useSession } from "../../session";
+import { normalize } from "../../textnorm";
 import type { Customer, Product, Sale, ShiftPreview, User } from "../../types";
 import { CustomerForm } from "../CustomersScreen";
 import { LoginForm } from "../LoginScreen";
@@ -34,6 +35,7 @@ import {
   type CartUnit,
   type Method,
 } from "./cart";
+import { draftBody, loadDraft, useDraftSaver, type SavedCart } from "./draft";
 
 export type Phase =
   | { kind: "idle" }
@@ -45,14 +47,21 @@ export type Phase =
 type PrintState =
   { kind: "none" } | { kind: "busy" } | { kind: "ok" } | { kind: "failed"; detail: string };
 
-interface Held {
-  id: string;
-  lines: CartLine[];
-  customer: Customer | null;
+export interface ReferenceUse {
+  number: string;
+  customer: string;
+  amount: number;
   at: string;
 }
 
-type DialogState = null | "customer" | "newCustomer" | "held" | "supervisor" | { weigh: Product };
+type DialogState =
+  null | "customer" | "newCustomer" | "held" | "supervisor" | "duplicate" | { weigh: Product };
+
+interface RestoreNote {
+  cart: boolean;
+  dropped: number;
+  completedSale: string | null;
+}
 
 export const RETRY_BASE_MS = 2000;
 
@@ -77,9 +86,16 @@ export function PosScreen() {
   const [cashText, setCashText] = useState("");
   const [bankText, setBankText] = useState("");
   const [bankRef, setBankRef] = useState("");
+  const [bankReceiver, setBankReceiver] = useState("");
+  const [duplicateUses, setDuplicateUses] = useState<ReferenceUse[]>([]);
+  // المرجع الذي أكّد الكاشير تكراره؛ تغيير المرجع يعيد السؤال
+  const duplicateOk = useRef<string | null>(null);
   const [phase, setPhase] = useState<Phase>({ kind: "idle" });
   const [print, setPrint] = useState<PrintState>({ kind: "none" });
-  const [held, setHeld] = useState<Held[]>([]);
+  const [held, setHeld] = useState<SavedCart[]>([]);
+  const [cartId, setCartId] = useState(newKey);
+  const [draftLoaded, setDraftLoaded] = useState(false);
+  const [restoreNote, setRestoreNote] = useState<RestoreNote | null>(null);
   const [dialog, setDialog] = useState<DialogState>(null);
   const [locked, setLocked] = useState<string | null>(null);
   const [supervisorReason, setSupervisorReason] = useState<"credit" | "negative" | "discount">(
@@ -105,6 +121,59 @@ export function PosScreen() {
     loadProducts();
     loadShift();
   }, [loadProducts, loadShift]);
+
+  const linesRef = useRef<CartLine[]>([]);
+  useEffect(() => {
+    linesRef.current = lines;
+  }, [lines]);
+  const markDraftDirty = useDraftSaver(
+    draftLoaded
+      ? draftBody(
+          phase.kind === "success"
+            ? null
+            : { id: cartId, at: "", discount: discountText, customer, lines },
+          held,
+        )
+      : null,
+  );
+  useEffect(() => {
+    let stale = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const attempt = (left: number) =>
+      loadDraft()
+        .then((r) => {
+          if (stale) return;
+          let restoredHeld = r.held;
+          if (r.cart && linesRef.current.length) {
+            // بدأ الكاشير فاتورة قبل وصول الرد: المحفوظة تنضم إلى المعلّقة ولا تستبدلها
+            restoredHeld = [...r.held, { ...r.cart, at: new Date().toISOString() }];
+          } else if (r.cart) {
+            setCartId(r.cart.id);
+            setLines(r.cart.lines);
+            setCustomer(r.cart.customer);
+            setDiscountText(r.cart.discount);
+          }
+          if (restoredHeld.length) setHeld((h) => [...restoredHeld, ...h]);
+          if (r.cart || r.dropped || r.completedSale)
+            setRestoreNote({
+              cart: !!r.cart,
+              dropped: r.dropped,
+              completedSale: r.completedSale,
+            });
+          markDraftDirty(!!(r.cart || r.held.length || r.dropped || r.completedSale));
+          setDraftLoaded(true);
+        })
+        .catch(() => {
+          if (stale) return;
+          // لا نحفظ فوق مسودة لم نقرأها؛ بعد المحاولات يعمل البيع بلا استرجاع
+          if (left > 0) timer = setTimeout(() => attempt(left - 1), RETRY_BASE_MS);
+        });
+    attempt(3);
+    return () => {
+      stale = true;
+      clearTimeout(timer);
+    };
+  }, [markDraftDirty]);
   useEffect(() => {
     const q = search.trim();
     if (!q || q.includes("*")) return;
@@ -133,15 +202,21 @@ export function PosScreen() {
   const bankGiven = bankText.trim() ? parseAmount(bankText) : null;
   const p = plan(total, methods, cashGiven, bankGiven);
   const addedDebt = p.credit + p.bank;
-  const debtAfter = (customer?.receivable ?? 0) + addedDebt;
-  const overLimit = !!customer && addedDebt > 0 && debtAfter > customer.credit_limit;
+  // الرصيد المقدم يسدد الجزء الآجل؛ الخادم يحسب القيمة النهائية
+  const applyCredit = useCredit && p.credit > 0 && (customer?.credit ?? 0) > 0;
+  const creditOffset = applyCredit ? Math.min(customer?.credit ?? 0, addedDebt) : 0;
+  const debtAfter = (customer?.receivable ?? 0) + addedDebt - creditOffset;
+  const overLimit = !!customer && addedDebt > creditOffset && debtAfter > customer.credit_limit;
 
   const filtered = useMemo(() => {
     const q = search.trim();
     if (!q || q.includes("*")) return products;
+    const name = normalize(q);
     const local = products.filter(
       (x) =>
-        x.name_ar.includes(q) || x.sku.toLowerCase() === q.toLowerCase() || x.barcodes.includes(q),
+        normalize(x.name_ar).includes(name) ||
+        x.sku.toLowerCase() === q.toLowerCase() ||
+        x.barcodes.includes(q),
     );
     const ids = new Set(local.map((x) => x.id));
     return found.q === q ? [...local, ...found.rows.filter((x) => !ids.has(x.id))] : local;
@@ -206,6 +281,10 @@ export function PosScreen() {
   };
 
   const resetSale = () => {
+    setCartId(newKey());
+    setRestoreNote(null);
+    setBankReceiver("");
+    duplicateOk.current = null;
     setLines([]);
     setDiscountText("");
     setCustomer(null);
@@ -237,12 +316,20 @@ export function PosScreen() {
       })),
       payments: [
         { method: "cash", amount: p.cash },
-        { method: "bank", amount: p.bank, reference: bankRef.trim() },
+        {
+          method: "bank",
+          amount: p.bank,
+          reference: bankRef.trim(),
+          received_by: bankReceiver.trim(),
+        },
         { method: "credit", amount: p.credit },
       ].filter((x) => x.amount > 0),
       customer_id: customer?.id ?? null,
       discount,
       supervisor,
+      cart_id: cartId,
+      use_credit: applyCredit,
+      confirm_duplicate_reference: p.bank > 0 && duplicateOk.current === bankRef.trim(),
     };
     setPhase({ kind: "submitting" });
     // بلا رد مؤكد نعيد الطلب بنفس المفتاح حتى نعرف النتيجة؛ لا تُمسح السلة قبلها.
@@ -254,6 +341,7 @@ export function PosScreen() {
           key,
           20000,
         );
+        setRestoreNote(null);
         setPhase({ kind: "success", sale: r.sale, result: r.result });
         setDialog(null);
         loadProducts();
@@ -262,6 +350,12 @@ export function PosScreen() {
       } catch (err) {
         if (err instanceof HttpError && err.status !== null) {
           keyRef.current = null;
+          if (err.code === "duplicate_reference") {
+            setDuplicateUses((err.body.uses as ReferenceUse[] | undefined) ?? []);
+            setPhase({ kind: "idle" });
+            setDialog("duplicate");
+            return;
+          }
           if (err.code === "discount_over_limit" && !supervisor) {
             setSupervisorReason("discount");
             setPhase({ kind: "idle" });
@@ -300,9 +394,16 @@ export function PosScreen() {
     }
   };
 
+  const currentCart = (): SavedCart => ({
+    id: cartId,
+    lines,
+    customer,
+    discount: discountText,
+    at: new Date().toISOString(),
+  });
   const hold = () => {
     if (!lines.length) return;
-    setHeld((h) => [...h, { id: newKey(), lines, customer, at: new Date().toISOString() }]);
+    setHeld((h) => [...h, currentCart()]);
     resetSale();
   };
 
@@ -544,6 +645,24 @@ export function PosScreen() {
                 </span>
                 <span className="kbd">F4</span>
               </button>
+              {restoreNote && (
+                <Alert
+                  tone={restoreNote.dropped ? "warning" : "info"}
+                  title={
+                    restoreNote.completedSale
+                      ? `${t("pos.restoredCompleted")} ${restoreNote.completedSale}`
+                      : restoreNote.cart
+                        ? t("pos.restored")
+                        : t("pos.restoredHeld")
+                  }
+                >
+                  {restoreNote.dropped > 0 && (
+                    <p>
+                      {t("pos.restoredDropped")} <span className="ltr">{restoreNote.dropped}</span>
+                    </p>
+                  )}
+                </Alert>
+              )}
               <div className="cart">
                 {!lines.length && <p className="hint">{t("pos.empty")}</p>}
                 {lines.map((l) => (
@@ -652,17 +771,24 @@ export function PosScreen() {
                     value={bankRef}
                     onChange={(e) => setBankRef(e.target.value)}
                   />
+                  <Field
+                    label={t("pos.bankReceiver")}
+                    value={bankReceiver}
+                    onChange={(e) => setBankReceiver(e.target.value)}
+                  />
                 </div>
               )}
               {customer && customer.credit > 0 && (
                 <label className="check">
                   <input
                     type="checkbox"
-                    checked={useCredit}
+                    checked={useCredit && p.credit > 0}
+                    disabled={busy || p.credit <= 0}
                     onChange={(e) => setUseCredit(e.target.checked)}
                   />
                   {t("pos.useCredit")} — {t("pos.creditAvailable")}{" "}
                   <MoneyValue amount={customer.credit} />
+                  {p.credit <= 0 && <small>{t("pos.useCreditHint")}</small>}
                 </label>
               )}
               {addedDebt > 0 && (
@@ -758,10 +884,11 @@ export function PosScreen() {
                 onClick={() => {
                   setHeld((x) => {
                     const rest = x.filter((y) => y.id !== h.id);
-                    return lines.length
-                      ? [...rest, { id: newKey(), lines, customer, at: new Date().toISOString() }]
-                      : rest;
+                    return lines.length ? [...rest, currentCart()] : rest;
                   });
+                  setCartId(h.id);
+                  duplicateOk.current = null; // تأكيد التكرار لفاتورته وحدها
+                  setDiscountText(h.discount);
                   setLines(h.lines);
                   setCustomer(h.customer);
                   setDialog(null);
@@ -771,6 +898,34 @@ export function PosScreen() {
               </Button>
             </div>
           ))}
+        </Dialog>
+      )}
+      {dialog === "duplicate" && (
+        <Dialog
+          title={t("pos.duplicateRef")}
+          tone="warning"
+          busy={busy}
+          onClose={() => setDialog(null)}
+          footer={
+            <div className="row-end">
+              <Button variant="text" onClick={() => setDialog(null)} disabled={busy}>
+                {t("pos.duplicateFix")}
+              </Button>
+              <Button
+                variant="danger"
+                disabled={busy}
+                onClick={() => {
+                  duplicateOk.current = bankRef.trim();
+                  setDialog(null);
+                  void submit();
+                }}
+              >
+                {t("pos.duplicateContinue")}
+              </Button>
+            </div>
+          }
+        >
+          <DuplicateUses uses={duplicateUses} />
         </Dialog>
       )}
       {dialog === "supervisor" && (
@@ -794,6 +949,21 @@ export function PosScreen() {
         />
       )}
     </div>
+  );
+}
+
+/** أين استُعمل مرجع التحويل من قبل (من الخادم). */
+export function DuplicateUses({ uses }: { uses: ReferenceUse[] }) {
+  return (
+    <>
+      <p>{t("pos.duplicateBody")}</p>
+      {uses.map((u) => (
+        <p key={u.number}>
+          <strong className="ltr">{u.number}</strong> · {u.customer} ·{" "}
+          <MoneyValue amount={u.amount} /> · <span className="ltr">{dateTime(u.at)}</span>
+        </p>
+      ))}
+    </>
   );
 }
 

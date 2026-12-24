@@ -15,6 +15,7 @@ import { dateTime, parseAmount } from "../format";
 import { get, HttpError, post } from "../http";
 import { t, type MessageKey } from "../i18n";
 import { can, useSession } from "../session";
+import { SupplierForm } from "./PurchasesScreen";
 import { OpeningBalanceDialog } from "./StatementScreen";
 
 interface Row {
@@ -43,7 +44,8 @@ export function SupplierScreen() {
   const [busy, setBusy] = useState(false);
   const key = useRef<string | null>(null);
   const [opening, setOpening] = useState(false);
-  const { user } = useSession();
+  const [editing, setEditing] = useState(false);
+  const { user, readOnly } = useSession();
 
   const load = useCallback(() => {
     get<Statement>(`/api/suppliers/${id}/statement/`)
@@ -89,10 +91,23 @@ export function SupplierScreen() {
     t((r.type === "entry" ? `sup.entry.${r.kind}` : `sup.payment.${r.kind}`) as MessageKey);
   return (
     <AppShell title={`${t("sup.statement")} — ${st.supplier.name}`}>
-      {can(user, "opening_balance.post") && (
-        <div className="row">
+      <div className="row">
+        {!readOnly && can(user, "purchase.manage") && (
+          <Button onClick={() => setEditing(true)}>{t("sup.edit")}</Button>
+        )}
+        {can(user, "opening_balance.post") && (
           <Button onClick={() => setOpening(true)}>{t("stmt.opening")}</Button>
-        </div>
+        )}
+      </div>
+      {editing && (
+        <SupplierForm
+          supplier={st.supplier}
+          onClose={() => setEditing(false)}
+          onSaved={() => {
+            setEditing(false);
+            load();
+          }}
+        />
       )}
       {opening && (
         <OpeningBalanceDialog

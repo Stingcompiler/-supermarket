@@ -36,6 +36,8 @@ RULES: dict[str, tuple[str, str, list, dict]] = {
         {"min_free_mb": 200},
     ),
     "credit_over_limit": ("تجاوز سقف دين عميل", Level.APPROVAL, [OWN, MGR], {}),
+    # للمالك وحده: التفاصيل تكشف التكلفة
+    "below_cost": ("بيع تحت التكلفة", Level.APPROVAL, [OWN], {}),
     "shift_variance": ("فرق في وردية", Level.APPROVAL, [OWN, MGR], {}),
     "low_stock": ("انخفاض المخزون", Level.FOLLOW_UP, [OWN, MGR, STK], {}),
     "debt_due": ("دين مستحق", Level.FOLLOW_UP, [OWN, MGR], {}),
@@ -384,6 +386,46 @@ def on_shift_closed(shift) -> None:
             target_user_id=str(close.closed_by_id),
         )
     )
+
+
+def below_cost_lines(sale) -> list[tuple]:
+    """بنود بيعت بأقل من تكلفتها وقت الاعتماد بعد حصتها من خصم الفاتورة: (البند، الخسارة).
+
+    التكلفة صفر تعني غير معروفة. ما دون جنيه كامل فرق تقريب لا خسارة.
+    """
+    out = []
+    if sale.subtotal <= 0:
+        return out
+    for ln in sale.lines.select_related("product"):
+        if ln.cost_milli <= 0:
+            continue
+        # بلا كسور: التكلفة × الكمية بالمليون، والصافي بعد توزيع الخصم على الإجمالي قبل الخصم
+        cost = ln.cost_milli * ln.base_qty_milli * sale.subtotal
+        net = ln.total * (sale.subtotal - sale.discount) * 1_000_000
+        loss = (cost - net) // (1_000_000 * sale.subtotal)
+        if loss >= 1:
+            out.append((ln, loss))
+    return out
+
+
+@_safe
+def on_sale_below_cost(sale) -> None:
+    """تنبيه واحد نشط لكل صنف: تكرار البيع يحدّثه ولا يكرر الصوت حتى يراجعه المالك."""
+    for ln, loss in below_cost_lines(sale):
+        raise_event(
+            Candidate(
+                "below_cost",
+                str(ln.product_id),
+                "sold",
+                ln.product.name_ar,
+                {
+                    "sale_id": str(sale.id),
+                    "number": sale.number,
+                    "product_id": str(ln.product_id),
+                    "loss": loss,
+                },
+            )
+        )
 
 
 @_safe

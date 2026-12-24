@@ -104,3 +104,20 @@ class SalesReturnLine(UUIDModel):
 
     class Meta:
         db_table = "sales_return_line"
+
+
+class PosDraft(models.Model):
+    """السلة الجارية والفواتير المعلّقة (صف واحد: متجر واحد وجهاز بيع واحد). مسودة عرض لا مستند."""
+
+    id = models.PositiveSmallIntegerField(primary_key=True, default=1)
+    payload = models.JSONField(default=dict)
+    # آخر سلة أُرسلت للاعتماد ومفتاحها: تمنع استرجاع سلة بيعت فعلاً
+    posting_cart_id = models.CharField(max_length=64, blank=True)
+    posting_key = models.CharField(max_length=128, blank=True)
+    updated_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.PROTECT, related_name="+"
+    )
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = "sales_pos_draft"

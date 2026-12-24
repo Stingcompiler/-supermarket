@@ -125,10 +125,14 @@ export function DashboardScreen() {
               <dd>{d.shift.opened_by}</dd>
               <dt>{t("shift.at")}</dt>
               <dd className="ltr">{dateTime(d.shift.opened_at)}</dd>
-              <dt>{t("dash.cashInDrawer")}</dt>
-              <dd>
-                <MoneyValue amount={d.shift.expected_cash} />
-              </dd>
+              {d.shift.expected_cash !== null && (
+                <>
+                  <dt>{t("dash.cashInDrawer")}</dt>
+                  <dd>
+                    <MoneyValue amount={d.shift.expected_cash} />
+                  </dd>
+                </>
+              )}
             </dl>
           ) : null}
           {!readOnly && canSell(user) && (

@@ -3,7 +3,8 @@
 تطبيق سطح مكتب أوفلاين لإدارة متجر واحد: pywebview + Django + Waitress + SQLite في حزمة PyInstaller
 واحدة لكل نظام. الوثائق الحاكمة في `docs/`، والخطة وحالتها في `PLAN.md`.
 
-> الحالة: **المرحلة 1 (إثبات التوزيع)**. لا شاشات عمل ولا بيانات تجارية بعد.
+> الحالة: المراحل 1–6 ودمج التصميم مكتوبة ومختبرة على macOS. **لم تُبنَ حزمة Windows ولم تُجرَّب بعد**،
+> ولم تُجرَّب طابعة حرارية فعلية. التفاصيل في بند «الحالة» في `PLAN.md` وفي `KNOWN_LIMITS.md`.
 
 ## المتطلبات (جهاز التطوير)
 
@@ -57,6 +58,9 @@ cd frontend && npm run lint && npm run typecheck && npm test
 
 اختبارات خدمة الواجهة تتطلب `frontend/dist` مبنية، وتفشل برسالة واضحة إن لم تكن.
 
+الفحوص نفسها تعمل آلياً عند كل رفع إلى `main` وكل طلب دمج (`.github/workflows/checks.yml`):
+الواجهة على Linux، والخادم على Windows.
+
 ## البناء
 
 على النظام الهدف نفسه (لا بناء متقاطع):
@@ -91,7 +95,9 @@ uv run python build.py --smoke
 ## الهيكل
 
 ```
-backend/      Django: config، core (الصحة والحراسة)، platform (طبقة النظام الوحيدة)، printing
+backend/      Django: config وcore وplatform (طبقة النظام الوحيدة) وapi، وتطبيقات العمل:
+              accounts catalog inventory parties sales purchases cash ledger backup printing alerts reports
+              وservices/posting.py (أوامر الاعتماد: المسار الوحيد للكتابة التجارية)
 frontend/     React + TS + Vite → dist/ تخدمه Django
 launcher/     نقطة الدخول: قفل، سر إقلاع، Waitress، pywebview، إغلاق مرتب
 installer/    Inno Setup لـWindows

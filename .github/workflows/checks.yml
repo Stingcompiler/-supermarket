@@ -1,0 +1,71 @@
+# فحص كل رفع. لا يبني حزمة ولا ينشر شيئاً، ولا يحتاج أي سر.
+# الخادم على Windows لأنه نظام المتاجر، والتطوير على macOS يغطي الآخر.
+name: checks
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: checks-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  frontend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run lint
+      - run: npm test
+      - run: npm run build
+      # اختبارات الخادم تتحقق من الواجهة المبنية نفسها
+      - uses: actions/upload-artifact@v7
+        with:
+          name: frontend-dist
+          path: frontend/dist
+          retention-days: 1
+
+  backend:
+    needs: frontend
+    runs-on: windows-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [0, 1, 2, 3]
+    env:
+      PYTHONUTF8: "1"
+    steps:
+      # نهايات الأسطر كما في المستودع: بعض الاختبارات تقارن بايتات الملفات
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: frontend-dist
+          path: frontend/dist
+      - uses: astral-sh/setup-uv@v10.4.2
+      - run: uv sync --frozen
+      - if: matrix.part == 0
+        run: |
+          uv run --frozen ruff check .
+          uv run --frozen ruff format --check .
+      - name: pytest
+        shell: bash
+        run: |
+          files=$(ls tests/test_*.py | awk 'NR % 4 == ${{ matrix.part }}')
+          uv run --frozen pytest -q $files

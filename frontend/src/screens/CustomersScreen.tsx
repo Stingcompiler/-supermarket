@@ -40,9 +40,8 @@ export function CustomerForm({
     limit: String(customer?.credit_limit ?? 0),
     days: String(customer?.credit_days ?? 30),
   });
-  // الخادم يفرض هذا كله: البيانات للمشرف، والسقف القائم للمالك وحده
+  // الخادم يفرض هذا: البيانات للمشرف، والآجل والسقف لمن يملك customer.credit
   const canIdentity = !customer || isSupervisor(user);
-  const canLimit = !customer || user?.role === "owner";
   const [similar, setSimilar] = useState<Customer[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -155,8 +154,6 @@ export function CustomerForm({
                 className="ltr"
                 inputMode="numeric"
                 value={f.limit}
-                disabled={!canLimit}
-                hint={canLimit ? undefined : t("cust.limitOwnerOnly")}
                 onChange={(e) => setF({ ...f, limit: e.target.value })}
               />
               <Field

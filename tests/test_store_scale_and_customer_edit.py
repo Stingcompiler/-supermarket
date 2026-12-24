@@ -73,11 +73,11 @@ def test_customer_edit_permissions(staff):  # noqa: F811
         content_type="application/json",
     )
     assert _patch(manager, customer, {"credit_suspended": True}).status_code == 200
-    assert _patch(manager, customer, {"credit_limit": 99}).status_code == 403  # السقف للمالك
+    assert _patch(manager, customer, {"credit_limit": 99}).status_code == 200  # المفوَّض (D-161)
     customer.refresh_from_db()
     assert (customer.name, customer.credit_limit, customer.credit_suspended) == (
         "أحمد علي",
-        10_000,
+        99,
         True,
     )
 

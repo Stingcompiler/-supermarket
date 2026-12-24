@@ -218,7 +218,6 @@
   "cust.saveAnyway": "Save anyway",
   "cust.saved": "Customer saved",
   "cust.creditSuspended": "Suspend credit temporarily",
-  "cust.limitOwnerOnly": "Only the owner can change the limit",
   "cust.name": "Name",
   "cust.phone": "Phone",
   "cust.area": "Area",

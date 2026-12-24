@@ -12,7 +12,6 @@ from rest_framework.exceptions import ValidationError
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from backend.accounts.models import RoleCode
 from backend.accounts.permissions import has_perm
 from backend.backup.models import BackupArtifact
 from backend.cash.models import CashKind, CashMovement, Shift, ShiftStatus
@@ -326,14 +325,14 @@ def _similar_response(similar) -> Response:
 
 
 class CustomerDetailView(APIView):
-    """بيانات العميل للمشرف، والآجل لمن يملك `customer.credit`، والسقف للمالك وحده.
+    """بيانات العميل للمشرف، والآجل والسقف لمن يملك `customer.credit` (المالك أو من فوّضه).
 
     كل تغيير يُسجَّل في سجل العمليات بالقيمة الجديدة والسابقة.
     """
 
     permission_classes = [P.roles(P.READ_ALL)]
     IDENTITY = ("name", "phone", "area", "note")
-    CREDIT = ("credit_allowed", "credit_suspended", "credit_days")
+    CREDIT = ("credit_allowed", "credit_limit", "credit_suspended", "credit_days")
 
     def get(self, request, pk):
         c = Customer.objects.get(pk=pk)
@@ -350,12 +349,6 @@ class CustomerDetailView(APIView):
         ):
             return Response(
                 {"error": "permission_denied", "detail": "لا تملك صلاحية هذا الإجراء"}, status=403
-            )
-        if "credit_limit" in request.data and not (
-            may_credit and request.user.role_id == RoleCode.OWNER
-        ):
-            return Response(
-                {"error": "permission_denied", "detail": "رفع السقف للمالك"}, status=403
             )
         ser = CustomerUpdateSerializer(data=request.data, partial=True)
         ser.is_valid(raise_exception=True)
